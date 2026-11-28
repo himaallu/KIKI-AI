@@ -1,0 +1,130 @@
+// POST /api/turn — one conversation turn.
+// Phase 2 handles mode "chat": onboarding by voice, the language/goal chips, and the
+// "Shall I call you now?" offer. Mode "call" arrives in Phase 3.
+import { Router } from 'express';
+import { users, messages } from '../db.js';
+import { PAIRS } from '../services/languages.js';
+import {
+  detectPair, detectGoal, detectName, goalByKey, goalByLabel,
+  isYes, isNo, isCallRequest, say, NOT_HEARD, NOT_UNDERSTOOD,
+} from '../services/onboarding.js';
+import { onboardingStep, publicUser } from '../services/userView.js';
+
+const router = Router();
+
+function kikiSays(userId, text, meta = {}) {
+  return messages.add({ userId, role: 'kiki', text, meta: { voice: true, ...meta } });
+}
+
+function offerCall(userId, pair) {
+  // Older unanswered offers lose their buttons; only the newest one is live.
+  const old = messages.pendingOffer(userId);
+  if (old) messages.setMeta(old.id, { answered: 'superseded' });
+  return kikiSays(userId, say.offer(pair), { offer: 'call', answered: null });
+}
+
+function setPair(user, pair) {
+  return users.update(user.id, { mother_tongue: PAIRS[pair].mother, target_lang: PAIRS[pair].target });
+}
+
+// After language or goal changes: ask for what's missing, or confirm and offer the call.
+function nextOnboardingReplies(user, out) {
+  const pair = publicUser(user).pair;
+  const step = onboardingStep(user);
+  if (step === 'language') {
+    out.push(kikiSays(user.id, NOT_UNDERSTOOD, { chips: 'language' }));
+  } else if (step === 'goal') {
+    out.push(kikiSays(user.id, say.askGoal(pair)));
+  } else {
+    users.update(user.id, { onboarded: 1 });
+    out.push(kikiSays(user.id, say.confirm(pair, goalByLabel(user.goal))));
+    out.push(offerCall(user.id, pair));
+  }
+}
+
+function answerOffer(user, offer, answer, out) {
+  messages.setMeta(offer.id, { answered: answer });
+  const pair = publicUser(user).pair;
+  if (answer === 'yes') return 'start_call';
+  out.push(kikiSays(user.id, say.notNow(pair)));
+  return null;
+}
+
+router.post('/', (req, res) => {
+  const { userId, mode = 'chat', text, sttLang, durationMs, pair, goal, action, messageId } = req.body || {};
+  let user = typeof userId === 'string' ? users.get(userId) : null;
+  if (!user) return res.status(404).json({ error: 'user_not_found' });
+  if (mode !== 'chat') return res.status(501).json({ error: 'call_mode_not_built_yet' });
+
+  const out = [];
+  let resultAction = null;
+
+  // ---- Tapped Yes / Not now on a call offer ----
+  if (action === 'call_yes' || action === 'call_not_now') {
+    const offer = messages.get(Number(messageId));
+    if (!offer || offer.user_id !== user.id || offer.meta.offer !== 'call' || offer.meta.answered) {
+      return res.status(409).json({ error: 'offer_not_open' });
+    }
+    const answer = action === 'call_yes' ? 'yes' : 'not_now';
+    out.push(messages.add({ userId: user.id, role: 'user', text: answer === 'yes' ? 'Yes' : 'Not now', meta: { voice: false } }));
+    resultAction = answerOffer(user, offer, answer, out);
+    return res.json({ user: publicUser(users.get(user.id)), messages: out, action: resultAction });
+  }
+
+  // ---- Tapped a language-pair chip or (no-voice fallback) a goal chip ----
+  if (pair || goal) {
+    if (pair && !PAIRS[pair]) return res.status(400).json({ error: 'bad_pair' });
+    const g = goal ? goalByKey(goal) : null;
+    if (goal && !g) return res.status(400).json({ error: 'bad_goal' });
+    out.push(messages.add({ userId: user.id, role: 'user', text: pair ? PAIRS[pair].label : g.label, meta: { voice: false } }));
+    if (pair) user = setPair(user, pair);
+    if (g) user = users.update(user.id, { goal: g.label });
+    nextOnboardingReplies(user, out);
+    return res.json({ user: publicUser(users.get(user.id)), messages: out });
+  }
+
+  // ---- A voice note (already transcribed by the browser) ----
+  const spoken = String(text || '').trim().slice(0, 1000);
+  out.push(messages.add({
+    userId: user.id, role: 'user', text: spoken || '…',
+    meta: { voice: true, durationMs: Number(durationMs) || null },
+  }));
+
+  if (spoken.length < 2) {
+    out.push(kikiSays(user.id, NOT_HEARD));
+    return res.json({ user: publicUser(user), messages: out });
+  }
+
+  const step = onboardingStep(user);
+  if (step !== 'ready') {
+    const name = !user.name && detectName(spoken);
+    if (name) user = users.update(user.id, { name });
+
+    if (step === 'language') {
+      const p = detectPair(spoken, sttLang);
+      if (p) user = setPair(user, p);
+    }
+    const g = detectGoal(spoken);
+    if (g && !user.goal) {
+      user = users.update(user.id, { goal: g.label });
+    } else if (step === 'goal' && !user.goal) {
+      // We asked "why?" and got an answer we can't categorise: keep their own words.
+      user = users.update(user.id, { goal: spoken.slice(0, 120) });
+    }
+    nextOnboardingReplies(user, out);
+    return res.json({ user: publicUser(users.get(user.id)), messages: out });
+  }
+
+  // ---- Onboarded: answer an open offer by voice ("haan" / "abhi nahi"), or offer a call ----
+  const p = publicUser(user).pair;
+  const offer = messages.pendingOffer(user.id);
+  if (offer && (isYes(spoken) || isNo(spoken))) {
+    resultAction = answerOffer(user, offer, isYes(spoken) ? 'yes' : 'not_now', out);
+  } else {
+    if (!isCallRequest(spoken)) out.push(kikiSays(user.id, say.letsCall(p)));
+    out.push(offerCall(user.id, p));
+  }
+  res.json({ user: publicUser(users.get(user.id)), messages: out, action: resultAction });
+});
+
+export default router;

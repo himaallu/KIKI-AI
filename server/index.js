@@ -4,6 +4,8 @@ import express from 'express';
 import { config, featureStatus } from './config.js';
 import { dbPath } from './db.js';
 import statusRouter from './routes/status.js';
+import userRouter from './routes/user.js';
+import turnRouter from './routes/turn.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -11,6 +13,8 @@ app.use(express.json({ limit: '10mb' })); // room for base64 audio later
 
 // ---- API ----
 app.use('/api/status', statusRouter);
+app.use('/api/user', userRouter);
+app.use('/api/turn', turnRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
 
 // ---- Frontend (built by Vite into web/dist) ----

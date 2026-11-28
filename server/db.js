@@ -79,3 +79,80 @@ export function dbHealthy() {
     return false;
   }
 }
+
+// ---- Migrations for databases created by earlier versions ----
+const messageCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+if (!messageCols.includes('meta')) db.exec('ALTER TABLE messages ADD COLUMN meta TEXT'); // JSON: voice note, buttons…
+
+// ---- Queries ----
+const now = () => new Date().toISOString();
+
+function parseMessage(row) {
+  if (!row) return row;
+  let meta = {};
+  try {
+    meta = row.meta ? JSON.parse(row.meta) : {};
+  } catch {
+    meta = {};
+  }
+  return { ...row, meta };
+}
+
+export const users = {
+  get: (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id),
+  create: (id) => {
+    db.prepare('INSERT INTO users (id, created_at) VALUES (?, ?)').run(id, now());
+    return users.get(id);
+  },
+  update: (id, fields) => {
+    const allowed = ['name', 'mother_tongue', 'target_lang', 'goal', 'call_time', 'dial', 'onboarded'];
+    const keys = Object.keys(fields).filter((k) => allowed.includes(k));
+    if (keys.length) {
+      db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({
+        ...Object.fromEntries(keys.map((k) => [k, fields[k]])),
+        id,
+      });
+    }
+    return users.get(id);
+  },
+  // Wipes everything stored for one user (used by "Reset demo").
+  deleteAll: db.transaction((id) => {
+    db.prepare('DELETE FROM recaps WHERE call_id IN (SELECT id FROM calls WHERE user_id = ?)').run(id);
+    for (const table of ['messages', 'memory_facts', 'calls', 'words']) {
+      db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
+    }
+    db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  }),
+};
+
+export const messages = {
+  add: ({ userId, callId = null, role, text, kind = 'chat', meta = {} }) => {
+    const info = db
+      .prepare(
+        'INSERT INTO messages (user_id, call_id, role, text, kind, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(userId, callId, role, text, kind, JSON.stringify(meta), now());
+    return messages.get(info.lastInsertRowid);
+  },
+  get: (id) => parseMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(id)),
+  listChat: (userId) =>
+    db
+      .prepare("SELECT * FROM messages WHERE user_id = ? AND kind IN ('chat', 'system') ORDER BY id")
+      .all(userId)
+      .map(parseMessage),
+  setMeta: (id, patch) => {
+    const msg = messages.get(id);
+    if (!msg) return null;
+    db.prepare('UPDATE messages SET meta = ? WHERE id = ?').run(JSON.stringify({ ...msg.meta, ...patch }), id);
+    return messages.get(id);
+  },
+  // The latest call offer that hasn't been answered yet, if any.
+  pendingOffer: (userId) => {
+    const rows = db
+      .prepare("SELECT * FROM messages WHERE user_id = ? AND kind = 'chat' AND role = 'kiki' ORDER BY id DESC LIMIT 5")
+      .all(userId)
+      .map(parseMessage);
+    const offer = rows.find((m) => m.meta.offer === 'call');
+    return offer && !offer.meta.answered ? offer : null;
+  },
+};

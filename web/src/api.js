@@ -1,15 +1,32 @@
 // Thin wrapper around the Express API. All paths are relative so the same build
 // works behind Vite's dev proxy, in Docker, and on a deployed HTTPS link.
 
-async function request(path, options = {}) {
+async function request(path, { method = 'GET', body } = {}) {
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`${options.method || 'GET'} ${path} failed: ${res.status}`);
-  return res.json();
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* empty body */
+  }
+  if (!res.ok) {
+    const err = new Error(data?.error || `${method} ${path} failed: ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
 }
 
 export const api = {
   status: () => request('/api/status'),
+  // Get-or-create the local user → { user, messages }
+  user: (id) => request('/api/user', { method: 'POST', body: id ? { id } : {} }),
+  reset: (id) => request('/api/user/reset', { method: 'POST', body: { id } }),
+  // One chat turn: { text, sttConfidence, sttLang, durationMs } or { pair } or { goal }
+  // or { action: 'call_yes' | 'call_not_now', messageId }
+  turn: (userId, body) => request('/api/turn', { method: 'POST', body: { userId, mode: 'chat', ...body } }),
 };
