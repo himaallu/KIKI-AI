@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file:
+      - path: .env
+        required: false     # app must start without .env (needs Docker Compose v2.24+)
+    volumes:
+      - kiki-data:/data
+    restart: unless-stopped
+
+volumes:
+  kiki-data:
