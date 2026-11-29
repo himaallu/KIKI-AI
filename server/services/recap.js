@@ -20,22 +20,36 @@ export function toFirstPerson(phrase) {
 
 const unique = (list) => [...new Set(list.filter(Boolean))];
 
+// Hinglish giveaway words: a sentence with these isn't one to quote back as "you said in English".
+const HINGLISH = new Set('hai hain tha thi mujhe main mera meri kuch nahi nahin ka ki ke ko ne se mein waise laga lagi lagta aur toh bhi kya kyun achha accha haan'.split(' '));
+export function mostlyEnglish(line) {
+  if (/[^\x00-\x7F’‘“”…]/.test(line)) return false; // other scripts
+  const words = line.toLowerCase().match(/[a-z']+/g) || [];
+  return words.length > 0 && words.filter((w) => HINGLISH.has(w)).length === 0;
+}
+
 export function buildRecap({ user, call, durationSec }) {
   const all = messages.listCall(call.id, 1000);
   const userLines = all.filter((m) => m.role === 'user').map((m) => m.text);
   if (!userLines.length) return null; // nothing said: no recap, just the call log
 
   const kiki = all.filter((m) => m.role === 'kiki');
+  // After a crisis moment, a cheerful "you learned 3 words!" card would be wrong: no recap.
+  if (kiki.some((m) => m.meta?.special === 'crisis')) return null;
   const english = user.target_lang === 'English';
   const recast = unique(
     kiki.flatMap((m) => (m.meta.recasts || []).map((r) => r.natural_version)).map((p) => (english ? toFirstPerson(p) : p)),
   );
   // Fill up with the person's own longer sentences if Kiki didn't recast much, but not
   // sentences Kiki recast (the recap shows the natural version instead of the slip).
-  const own = all
-    .filter((m, i) => m.role === 'user' && !(all[i + 1]?.role === 'kiki' && all[i + 1].meta.recasts?.length))
-    .map((m) => m.text)
-    .filter((l) => l.split(/\s+/).length >= 3 && l.length <= 90);
+  // Only for English practice, only sentences that are really in English, and never turns that
+  // triggered a guardrail or noise reply.
+  const own = !english
+    ? []
+    : all
+        .filter((m, i) => m.role === 'user' && !(all[i + 1]?.role === 'kiki' && (all[i + 1].meta.recasts?.length || all[i + 1].meta.special)))
+        .map((m) => m.text)
+        .filter((l) => l.split(/\s+/).length >= 3 && l.length <= 90 && mostlyEnglish(l));
   const phrases = unique([...recast, ...own]).slice(0, 3);
 
   const used = unique(kiki.flatMap((m) => m.meta.used || []));

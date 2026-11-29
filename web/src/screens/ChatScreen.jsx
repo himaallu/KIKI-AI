@@ -110,8 +110,11 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
-  // Mic language: what the user picked, else their mother tongue, else Hindi.
-  const lang = micLang || user?.motherCode || 'hi-IN';
+  // Mic language: what the user picked; otherwise Indian English when English is part of their
+  // pair (it keeps English speech in English letters and copes with Hinglish), else their mother
+  // tongue; Hindi before onboarding.
+  const defaultLang = user?.motherCode === 'en-IN' || user?.targetCode === 'en-IN' ? 'en-IN' : user?.motherCode || 'hi-IN';
+  const lang = micLang || defaultLang;
   const langInfo = MIC_LANGS.find((l) => l.code === lang) || MIC_LANGS[0];
   const cycleLang = () => {
     const next = MIC_LANGS[(MIC_LANGS.findIndex((l) => l.code === lang) + 1) % MIC_LANGS.length];
@@ -268,7 +271,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
       </main>
 
       {!recording && unheardTail.length > 0 && !audioUnlocked && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-20 z-10 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 top-32 z-10 flex justify-center">
           <div className="animate-pulse rounded-full bg-wa-header/90 px-3 py-1.5 text-xs text-white shadow">
             🔊 Tap anywhere to hear Kiki
           </div>

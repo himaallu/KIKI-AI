@@ -146,6 +146,15 @@ export const messages = {
     db.prepare('UPDATE messages SET meta = ? WHERE id = ?').run(JSON.stringify({ ...msg.meta, ...patch }), id);
     return messages.get(id);
   },
+  // The last `limit` spoken messages (voice notes and call turns), oldest first.
+  listRecentTalk: (userId, limit = 14) =>
+    db
+      .prepare(
+        `SELECT * FROM (SELECT * FROM messages WHERE user_id = ? AND (kind = 'call' OR (kind = 'chat' AND meta LIKE '%"voice":true%'))
+         ORDER BY id DESC LIMIT ?) ORDER BY id`,
+      )
+      .all(userId, limit)
+      .map(parseMessage),
   // The last `limit` messages of a call, oldest first.
   listCall: (callId, limit = 12) =>
     db

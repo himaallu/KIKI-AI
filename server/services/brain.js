@@ -42,6 +42,7 @@ function normalise(json, raw) {
     new_memory_facts: strings(json?.new_memory_facts, 3),
     user_struggling: Boolean(json?.user_struggling),
     call_should_end: Boolean(json?.call_should_end),
+    self_harm_risk: Boolean(json?.self_harm_risk),
   };
 }
 
@@ -55,6 +56,7 @@ function fallback(user, kind) {
     new_memory_facts: [],
     user_struggling: false,
     call_should_end: kind === 'quota',
+    self_harm_risk: false,
     llmError: kind,
   };
 }
@@ -101,11 +103,8 @@ export async function chatReply({ user }) {
   const system =
     buildKikiPrompt({ user, dial: user.dial, memoryFacts: facts, knownWords: words.known(user.id) }) +
     '\n\nYou are replying to a voice note in a WhatsApp chat (not a call). Keep it to 1-2 short sentences. call_should_end is always false.';
-  const history = messages
-    .listChat(user.id)
-    .filter((m) => m.meta?.voice && m.kind === 'chat')
-    .slice(-12)
-    .map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
+  // Recent voice notes AND recent call turns, so Kiki remembers what you just talked about on the call.
+  const history = messages.listRecentTalk(user.id, 14).map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
   try {
     const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, purpose: 'voice note reply', maxTokens: 300 });
     const out = normalise(json, raw);
@@ -157,7 +156,9 @@ export async function extractOnboarding(text) {
     });
     if (!json) return null;
     const pair = PAIRS[json.pair] ? json.pair : null;
-    const goal = typeof json.goal === 'string' && json.goal.trim() ? json.goal.trim().slice(0, 60) : null;
+    let goal = typeof json.goal === 'string' && json.goal.trim() ? json.goal.trim().slice(0, 60) : null;
+    // "Learn English" isn't a reason: ask "why?" instead of confirming nonsense like "Learn English ke liye English?".
+    if (goal && /^(to\s+)?(learn|learning|speak|speaking|practi[sc]e|improve|study)\b|^(english|hindi|tamil|kannada)$/i.test(goal)) goal = null;
     const name = typeof json.name === 'string' && /^[\p{L}' -]{2,30}$/u.test(json.name.trim()) ? json.name.trim() : null;
     return { pair, goal, name };
   } catch {

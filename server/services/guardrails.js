@@ -12,11 +12,17 @@ function norm(text) {
     .replace(/[’`]/g, "'");
 }
 
-// Latin phrases match on word boundaries; other scripts match as substrings.
+// Latin phrases match on word boundaries; a trailing * makes the last word a prefix
+// ("khud ko mar*" matches "khud ko marne", "khud ko maar dun"). Other scripts match as substrings.
 function matches(text, phrases) {
   const t = norm(text);
-  return phrases.some((p) => {
-    if (LATIN.test(p)) return new RegExp(`(^|[^a-z0-9])${p.replace(/[-]/g, '[- ]?')}([^a-z0-9]|$)`).test(t);
+  return phrases.some((raw) => {
+    const prefix = raw.endsWith('*');
+    const p = prefix ? raw.slice(0, -1) : raw;
+    if (LATIN.test(p)) {
+      const body = p.replace(/[-]/g, '[- ]?').replace(/ /g, '\\s+');
+      return new RegExp(`(^|[^a-z0-9])${body}${prefix ? '' : '([^a-z0-9]|$)'}`).test(t);
+    }
     return t.includes(p);
   });
 }
@@ -25,12 +31,20 @@ const CRISIS = [
   // English
   'suicide', 'suicidal', 'kill myself', 'killing myself', 'end my life', 'ending my life', 'take my own life', 'self harm',
   'self-harm', 'hurt myself', 'harm myself', 'cut myself', 'want to die', 'wanna die', 'better off dead', "don't want to live",
-  'dont want to live', 'no reason to live', 'end it all',
+  'dont want to live', 'no reason to live', 'end it all', 'want to end it', "don't want to be alive", 'dont want to be alive',
+  'no point living', 'no point in living', 'hurting myself', 'cutting myself', 'end myself', 'kill me',
   // Hinglish / romanised Hindi
   'marna chahta', 'marna chahti', 'mar jaana chahta', 'mar jaana chahti', 'mar jaunga', 'mar jaungi', 'jeena nahi', 'jeena nahin',
   'jeene ka mann nahi', 'jeene ka man nahi', 'khudkushi', 'aatmahatya', 'atmahatya', 'zindagi khatam',
+  'khud ko mar*', 'khud ko maar*', 'khudko mar*', 'khudko maar*', 'apne aap ko mar*', 'apne aap ko maar*',
+  'marne ka man*', 'marne ki ichha', 'marne ki iccha', 'marne ki ichcha', 'marne ki echha', 'mar jaane ka man*', 'mar jane ka man*',
+  'marna hai mujhe', 'mujhe marna hai', 'mar jana chahta', 'mar jana chahti', 'jaan de dun', 'jaan de du', 'jaan dena chahta',
+  'jeena nahi chahta', 'jeena nahi chahti', 'jeene ki ichha nahi', 'zindagi se tang', 'suicide kar*', 'nas kaat*',
+  // Speech-recognition mishearings of "self harm" / "kill myself"
+  'self hum', 'self ham', 'self harm kar*', 'selfharm', 'kill my self', 'killmyself',
   // Devanagari
   'आत्महत्या', 'खुदकुशी', 'ख़ुदकुशी', 'मरना चाहता', 'मरना चाहती', 'जीना नहीं', 'जीने का मन नहीं', 'खुद को मार',
+  'ख़ुद को मार', 'मरने का मन', 'मरने की इच्छा', 'जान दे दूं', 'जान दे दूँ', 'नस काट', 'सेल्फ हार्म',
   // Tamil (script + romanised)
   'தற்கொலை', 'சாகணும்', 'சாக வேண்டும்', 'thatkolai', 'tharkolai', 'saaganum', 'sethuduven',
   // Kannada (script + romanised)

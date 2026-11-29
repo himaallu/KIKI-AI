@@ -119,27 +119,24 @@ router.post('/', wrap(async (req, res) => {
     const name = !user.name && detectName(spoken);
     if (name) user = users.update(user.id, { name });
 
+    // With an AI key, the AI reads the answer first (it understands "sell to foreign customers"
+    // isn't "moving abroad"); keyword detection fills any gaps and is all there is without a key.
+    let goalPhrase = null;
+    const ai = await brain.extractOnboarding(spoken);
     if (step === 'language') {
-      const p = detectPair(spoken, sttLang);
+      const p = ai?.pair || detectPair(spoken, sttLang);
       if (p) user = setPair(user, p);
     }
-    const g = detectGoal(spoken);
-    if (g && !user.goal) user = users.update(user.id, { goal: g.label });
-
-    // Keywords couldn't tell? Ask the LLM (only when a key is set; saves quota otherwise).
-    let goalPhrase = null;
-    const missingPair = onboardingStep(user) === 'language';
-    if (missingPair || !user.goal) {
-      const ai = await brain.extractOnboarding(spoken);
-      if (ai) {
-        if (missingPair && ai.pair) user = setPair(user, ai.pair);
-        if (!user.goal && ai.goal) {
-          user = users.update(user.id, { goal: ai.goal });
-          goalPhrase = ai.goal;
-        }
-        if (!user.name && ai.name) user = users.update(user.id, { name: ai.name });
+    if (!user.goal) {
+      if (ai?.goal) {
+        user = users.update(user.id, { goal: ai.goal });
+        goalPhrase = ai.goal;
+      } else {
+        const g = detectGoal(spoken);
+        if (g) user = users.update(user.id, { goal: g.label });
       }
     }
+    if (!user.name && ai?.name) user = users.update(user.id, { name: ai.name });
     if (step === 'goal' && !user.goal) {
       // We asked "why?" and got an answer we can't categorise: keep their own words.
       user = users.update(user.id, { goal: spoken.slice(0, 120) });
@@ -158,6 +155,10 @@ router.post('/', wrap(async (req, res) => {
   } else {
     // With an AI key Kiki answers the voice note; without one she suggests a call.
     const ai = await brain.chatReply({ user });
+    if (ai?.self_harm_risk) {
+      out.push(kikiSays(user.id, GUARD.crisis, { special: 'crisis', helpline: HELPLINE, by: 'llm' }));
+      return res.json({ user: publicUser(users.get(user.id)), messages: out, action: 'show_helpline', helpline: HELPLINE });
+    }
     if (ai) {
       const w = applyTurnWords(user.id, user.target_lang, ai.target_words_user_used_correctly, ai.target_words_kiki_introduced);
       out.push(kikiSays(user.id, ai.reply, { recasts: ai.recasts, unlocked: w.unlocked }));
@@ -185,6 +186,8 @@ async function callTurn(req, res, user) {
   if (call.ended_at) return res.status(409).json({ error: 'call_ended' });
   const pair = publicUser(user).pair;
   const dial = brain.callDial(call.id, user.dial);
+  const transcript = String(text || '').trim().slice(0, 1000);
+  const confidence = typeof sttConfidence === 'number' ? sttConfidence : null;
   const history = () => messages.listCall(call.id, 1000);
   const say = (reply, meta = {}) =>
     messages.add({ userId: user.id, callId: call.id, role: 'kiki', text: reply, kind: 'call', meta: { recasts: [], ...meta } });
@@ -200,9 +203,6 @@ async function callTurn(req, res, user) {
   // A silence prompt Kiki spoke on the call screen ("take your time", an easier question):
   // save it first so the conversation history is complete.
   if (typeof prompted === 'string' && prompted.trim()) say(prompted.trim().slice(0, 300), { special: 'prompt' });
-
-  const transcript = String(text || '').trim().slice(0, 1000);
-  const confidence = typeof sttConfidence === 'number' ? sttConfidence : null;
 
   // ---- 1. Noise / mishearing check ----
   if (noise || transcript.length < 2 || (confidence !== null && confidence < config.behaviour.sttMinConfidence)) {
@@ -230,6 +230,11 @@ async function callTurn(req, res, user) {
   // ---- 3. LLM reply (or the next demo-script line when no key is set) ----
   const scriptedSoFar = history().filter((m) => m.role === 'kiki' && !SPECIAL.has(m.meta?.special)).length;
   const out = await brain.reply({ user, pair, callId: call.id, dial, kikiTurnsSoFar: scriptedSoFar });
+  // Second safety net: the AI noticed self-harm risk the keywords missed (garbled speech, indirect words).
+  if (out.self_harm_risk) {
+    const kiki = say(GUARD.crisis, { special: 'crisis', by: 'llm' });
+    return respond(kiki, { action: 'show_helpline', pause: true, helpline: HELPLINE });
+  }
   // Word map: introduced → "understands"; used correctly 3 times → "can say".
   const w = applyTurnWords(user.id, user.target_lang, out.target_words_user_used_correctly, out.target_words_kiki_introduced);
   // Struggling → Kiki uses less of the new language for the rest of this call.
