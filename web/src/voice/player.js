@@ -65,8 +65,20 @@ export function estimateMs(text) {
   return Math.max(1500, words * 420);
 }
 
+// Failures (e.g. the browser refused to speak) go to separate listeners so the UI can say so.
+const errorListeners = new Set();
+export function onPlaybackError(fn) {
+  errorListeners.add(fn);
+  return () => errorListeners.delete(fn);
+}
+
+const log = (...args) => console.info('[kiki-voice]', ...args);
+const START_TIMEOUT_MS = 3000;
+let watchdog = null;
+
 function finish() {
   clearInterval(timer);
+  clearTimeout(watchdog);
   if (current) keepAlive.delete(current.utter);
   current = null;
   progress = 0;
@@ -74,26 +86,46 @@ function finish() {
   playNext();
 }
 
-function playNext() {
-  if (!synth || current || !queue.length) return;
-  const item = queue.shift();
+function fail(item, reason) {
+  log(`could not play voice note ${item.id}: ${reason}`);
+  queue = []; // don't plough on through the rest silently
+  finish();
+  errorListeners.forEach((fn) => fn({ id: item.id, reason }));
+}
+
+// Chrome (notably on macOS, after the mic has been used) can leave speechSynthesis
+// "paused" or stuck, so new speech queues up silently. Wake it up before speaking.
+function wake() {
+  try {
+    if (synth.paused) synth.resume();
+    synth.resume();
+  } catch {
+    /* ignore */
+  }
+}
+
+// attempt 0: best voice for the text · 1: browser default voice for en-IN · 2: browser default voice
+function speakItem(item, attempt) {
   const utter = new SpeechSynthesisUtterance(item.text);
-  const voice = pickVoice(item.text);
+  const voice = attempt === 0 ? pickVoice(item.text) : null;
   if (voice) {
     utter.voice = voice;
     utter.lang = voice.lang;
-  } else {
+  } else if (attempt === 1) {
     utter.lang = 'en-IN';
   }
   utter.rate = 1;
-  utter.pitch = 1.1;
+  utter.pitch = 1;
   current = { ...item, utter, startedAt: 0, estMs: estimateMs(item.text) };
   keepAlive.add(utter);
+  const mine = () => current?.utter === utter;
 
   utter.onstart = () => {
-    if (!current || current.utter !== utter) return;
+    if (!mine()) return;
+    clearTimeout(watchdog);
     current.startedAt = performance.now();
     // Timed progress as a fallback; boundary events refine it where supported.
+    clearInterval(timer);
     timer = setInterval(() => {
       if (!current) return;
       progress = Math.max(progress, Math.min(0.97, (performance.now() - current.startedAt) / current.estMs));
@@ -102,28 +134,69 @@ function playNext() {
     emit();
   };
   utter.onboundary = (e) => {
-    if (current?.utter === utter && e.charIndex != null) {
+    if (mine() && e.charIndex != null) {
       progress = Math.max(progress, Math.min(0.99, e.charIndex / item.text.length));
     }
   };
-  utter.onend = () => current?.utter === utter && finish();
-  utter.onerror = () => current?.utter === utter && finish();
+  utter.onend = () => mine() && finish();
+  utter.onerror = (e) => {
+    if (!mine()) return;
+    log(`speech error "${e.error}" (voice: ${voice?.name || 'default'}, attempt ${attempt + 1})`);
+    if (e.error === 'not-allowed') return fail(item, 'blocked');
+    if (e.error === 'interrupted' || e.error === 'canceled') return finish();
+    retry(item, attempt, utter);
+  };
+
+  // If speech hasn't started after a few seconds, the engine is stuck: reset and retry.
+  clearTimeout(watchdog);
+  watchdog = setTimeout(() => {
+    if (!mine() || current.startedAt) return;
+    log(`voice note didn't start (voice: ${voice?.name || 'default'}, attempt ${attempt + 1})`);
+    retry(item, attempt, utter);
+  }, START_TIMEOUT_MS);
+
   emit();
+  wake();
   synth.speak(utter);
+  wake();
+}
+
+function retry(item, attempt, utter) {
+  clearTimeout(watchdog);
+  keepAlive.delete(utter);
+  current = { ...current, utter: null }; // ignore late events from the abandoned utterance
+  if (attempt >= 2) return fail(item, 'stuck');
+  synth.cancel();
+  setTimeout(() => {
+    wake();
+    speakItem(item, attempt + 1);
+  }, 250);
+}
+
+function playNext() {
+  if (!synth || current || !queue.length) return;
+  speakItem(queue.shift(), 0);
 }
 
 // Play one or more voice notes in order (replaces anything already playing).
 export function play(items) {
   if (!synth) return;
-  stop();
+  const wasBusy = stop();
   queue = (Array.isArray(items) ? items : [items]).filter((i) => i?.text);
-  // Chrome sometimes ignores speak() straight after cancel(): give it a tick.
-  setTimeout(playNext, 60);
+  // Chrome sometimes ignores speak() straight after cancel(): give it a moment.
+  if (wasBusy) setTimeout(playNext, 250);
+  else playNext();
 }
 
+// Returns true if something had to be cancelled.
 export function stop() {
   queue = [];
-  if (synth) synth.cancel();
+  clearTimeout(watchdog);
+  let busy = false;
+  if (synth && (synth.speaking || synth.pending || current)) {
+    busy = true;
+    synth.cancel();
+  }
   if (current) {
     clearInterval(timer);
     keepAlive.delete(current.utter);
@@ -131,4 +204,5 @@ export function stop() {
     progress = 0;
     emit();
   }
+  return busy;
 }

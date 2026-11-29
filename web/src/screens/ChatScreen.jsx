@@ -19,6 +19,7 @@ const PAIR_CHIPS = [
   { value: 'hi-en', label: 'Hindi → English' },
   { value: 'ta-hi', label: 'Tamil → Hindi' },
   { value: 'hi-kn', label: 'Hindi → Kannada' },
+  { value: 'en-hi', label: 'English → Hindi' },
 ];
 
 const GOAL_CHIPS = [
@@ -152,6 +153,18 @@ export default function ChatScreen({ status, statusError, user, messages, pendin
   }, [messages.length, pending, recording]);
 
   useEffect(() => () => player.stop(), []);
+
+  useEffect(
+    () =>
+      player.onPlaybackError(({ reason }) =>
+        showToast(
+          reason === 'blocked'
+            ? 'Your browser blocked Kiki’s voice. Tap ▶ on the voice note to play it.'
+            : 'Couldn’t play Kiki’s voice note. Tap ▶ to try again, or read the text.',
+        ),
+      ),
+    [showToast],
+  );
 
   const send = async (body) => {
     unlock();

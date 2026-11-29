@@ -29,39 +29,81 @@ const LANG_WORDS = {
   Kannada: ['kannada', 'kanada', 'kannad', 'कन्नड़', 'कन्नड', 'कन्नडा', 'கன்னடம்', 'ಕನ್ನಡ'],
 };
 
-const LEARN_WORDS = ['learn', 'learning', 'seekh', 'seekhna', 'seekhni', 'sikhna', 'sikhni', 'seekhu', 'sikh', 'सीख', 'सिख', 'kathu', 'kathukka', 'கத்து', 'கற்க', 'கற்று'];
+const LEARN_WORDS = ['learn', 'learning', 'seekh', 'seekhna', 'seekhni', 'sikhna', 'sikhni', 'seekhu', 'sikh', 'सीख', 'सिख', 'लर्न', 'kathu', 'kathukka', 'கத்து', 'கற்க', 'கற்று'];
 
-// Returns 'hi-en' | 'ta-hi' | 'hi-kn' | null.
+// Words that show *how* the person is talking: English sentences vs Hindi/Hinglish ones.
+// Chrome's hi-IN recogniser writes English speech in Devanagari ("आई वांट टू लर्न"), so both scripts count.
+const ENGLISH_MARKERS = ['i', "i'm", 'im', 'want', 'wanna', 'would', 'like', 'learn', 'learning', 'speak', 'because', 'my', 'me', 'am', 'the', 'to', 'for', 'and', 'native', 'from',
+  'आई', 'वांट', 'वॉन्ट', 'लर्न', 'स्पीक', 'बिकॉज़', 'बिकॉज', 'माय', 'टू', 'फॉर'];
+const HINDI_MARKERS = ['mujhe', 'mujhko', 'main', 'mai', 'mein', 'hai', 'hain', 'hoon', 'hu', 'bolna', 'bolni', 'bolta', 'bolti', 'chahta', 'chahti', 'chahiye', 'liye', 'kyunki', 'meri', 'mera', 'aur', 'seekhna', 'seekhni', 'sikhna',
+  'मुझे', 'मैं', 'है', 'हूं', 'हूँ', 'बोलना', 'बोलता', 'बोलती', 'चाहता', 'चाहती', 'चाहिए', 'लिए', 'क्योंकि', 'मेरी', 'मेरा', 'सीखना', 'सीखनी'];
+
+function count(text, markers) {
+  const ts = tokens(text);
+  return ts.filter((w) => markers.includes(w)).length;
+}
+
+// Index of the last mention of a language (to break ties: "English to Hindi" → Hindi is the target).
+function lastMention(text, kws) {
+  const t = norm(text);
+  return Math.max(...kws.map((kw) => t.lastIndexOf(kw)));
+}
+
+// Returns 'hi-en' | 'ta-hi' | 'hi-kn' | 'en-hi' | null.
 export function detectPair(text, sttLang) {
   const m = Object.fromEntries(Object.entries(LANG_WORDS).map(([lang, kws]) => [lang, has(text, kws)]));
   const tamilSpeaker = sttLang === 'ta-IN' || /[஀-௿]/.test(text);
+  const en = count(text, ENGLISH_MARKERS);
+  const hi = count(text, HINDI_MARKERS);
+  const englishSpeaker = en > hi && !tamilSpeaker;
+
   if (m.Tamil && m.Hindi) return 'ta-hi';
   if (m.Kannada) return 'hi-kn';
+  if (m.English && m.Hindi) {
+    // Explicit direction: "Hindi to English", "English se Hindi", "English → Hindi"
+    const dir = norm(text).match(/(english|hindi|इंग्लिश|अंग्रेजी|अंग्रेज़ी|हिंदी|हिन्दी)\s*(?:to|se|से|टू|->|→)\s*(english|hindi|इंग्लिश|अंग्रेजी|अंग्रेज़ी|हिंदी|हिन्दी)/);
+    if (dir) {
+      const isHindi = (w) => /hindi|हिंदी|हिन्दी/.test(w);
+      if (!isHindi(dir[1]) && isHindi(dir[2])) return 'en-hi';
+      if (isHindi(dir[1]) && !isHindi(dir[2])) return 'hi-en';
+    }
+    // "I speak English and want to learn Hindi" vs "Main Hindi bolta hoon, English seekhni hai"
+    if (en !== hi) return englishSpeaker ? 'en-hi' : 'hi-en';
+    return lastMention(text, LANG_WORDS.Hindi) > lastMention(text, LANG_WORDS.English) ? 'en-hi' : 'hi-en';
+  }
   if (m.English) return 'hi-en';
-  // "Hindi" alone could be the mother tongue ("main Hindi bolta hoon"): only treat it
-  // as the target when the speaker uses Tamil or says they want to learn it.
-  if (m.Hindi) return tamilSpeaker || has(text, LEARN_WORDS) ? 'ta-hi' : null;
+  if (m.Hindi) {
+    if (tamilSpeaker) return 'ta-hi';
+    if (englishSpeaker || (sttLang === 'en-IN' && hi === 0)) return 'en-hi';
+    // "Hindi" alone could be the mother tongue ("main Hindi bolta hoon"): only treat it
+    // as the target when they say they want to learn it.
+    return has(text, LEARN_WORDS) ? 'ta-hi' : null;
+  }
   if (m.Tamil) return 'ta-hi';
   return null;
 }
 
 // Goal categories, in priority order. `phrase` is how Kiki says it back.
 const GOALS = [
-  { key: 'interview', label: 'Job interview', phrase: { hi: 'Interview', ta: 'Interview' },
+  { key: 'interview', label: 'Job interview', phrase: { hi: 'Interview', ta: 'Interview', en: 'your interview' },
     words: ['interview', 'intervew', 'interviews', 'इंटरव्यू', 'इंटरव्यु', 'इंटरवियू', 'இன்டர்வியூ', 'இண்டர்வியூ', 'ಇಂಟರ್ವ್ಯೂ'] },
-  { key: 'abroad', label: 'Moving abroad', phrase: { hi: 'Abroad jaane', ta: 'Abroad pogradhu' },
+  { key: 'abroad', label: 'Moving abroad', phrase: { hi: 'Abroad jaane', ta: 'Abroad pogradhu', en: 'moving abroad' },
     words: ['abroad', 'videsh', 'foreign', 'canada', 'usa', 'america', 'uk', 'london', 'dubai', 'australia', 'germany', 'विदेश', 'अमेरिका', 'कनाडा', 'दुबई', 'லண்டன்', 'வெளிநாடு'] },
-  { key: 'move', label: 'Moving to a new city', phrase: { hi: 'Naye sheher', ta: 'Pudhu ooru' },
-    words: ['shift', 'shifting', 'moving', 'move', 'bangalore', 'bengaluru', 'chennai', 'delhi', 'mumbai', 'transfer', 'relocate', 'बैंगलोर', 'बेंगलुरु', 'बेंगलुरू', 'शिफ्ट', 'दिल्ली', 'मुंबई', 'பெங்களூரு', 'டெல்லி', 'மும்பை'] },
-  { key: 'job', label: 'Getting a job', phrase: { hi: 'Job', ta: 'Velai' },
+  { key: 'move', label: 'Moving to a new place', phrase: { hi: 'Naye sheher', ta: 'Pudhu ooru', en: 'your move' },
+    words: ['shift', 'shifting', 'moving', 'move', 'bangalore', 'bengaluru', 'chennai', 'delhi', 'mumbai', 'transfer', 'relocate', 'relocating', 'बैंगलोर', 'बेंगलुरु', 'बेंगलुरू', 'शिफ्ट', 'दिल्ली', 'मुंबई', 'பெங்களூரு', 'டெல்லி', 'மும்பை'] },
+  { key: 'job', label: 'Getting a job', phrase: { hi: 'Job', ta: 'Velai', en: 'your job hunt' },
     words: ['job', 'jobs', 'naukri', 'naukari', 'placement', 'placements', 'career', 'नौकरी', 'जॉब', 'प्लेसमेंट', 'velai', 'வேலை'] },
-  { key: 'studies', label: 'Studies', phrase: { hi: 'Padhai', ta: 'Padippu' },
+  { key: 'studies', label: 'Studies', phrase: { hi: 'Padhai', ta: 'Padippu', en: 'your studies' },
     words: ['college', 'exam', 'exams', 'study', 'studies', 'padhai', 'padai', 'school', 'university', 'पढ़ाई', 'पढाई', 'कॉलेज', 'परीक्षा', 'padippu', 'படிப்பு', 'காலேஜ்'] },
-  { key: 'work', label: 'Work', phrase: { hi: 'Kaam', ta: 'Office' },
+  { key: 'family', label: 'Talking with family', phrase: { hi: 'Family se baat', ta: 'Family', en: 'talking with family' },
+    words: ['family', 'parents', 'in-laws', 'inlaws', 'wife', 'husband', 'partner', 'grandparents', 'grandma', 'nani', 'dadi', 'parivaar', 'parivar', 'परिवार', 'फैमिली', 'குடும்பம்'] },
+  { key: 'travel', label: 'Travel', phrase: { hi: 'Travel', ta: 'Travel', en: 'travelling' },
+    words: ['travel', 'travelling', 'traveling', 'trip', 'holiday', 'vacation', 'tour', 'visit', 'visiting', 'ghoomna', 'ghumna', 'घूमना', 'ट्रैवल', 'பயணம்'] },
+  { key: 'work', label: 'Work', phrase: { hi: 'Kaam', ta: 'Office', en: 'work' },
     words: ['office', 'work', 'kaam', 'boss', 'client', 'clients', 'meeting', 'meetings', 'ऑफिस', 'काम', 'बॉस', 'ஆபீஸ்'] },
-  { key: 'friends', label: 'Talking with friends', phrase: { hi: 'Dosto se baat', ta: 'Friends' },
+  { key: 'friends', label: 'Talking with friends', phrase: { hi: 'Dosto se baat', ta: 'Friends', en: 'chatting with friends' },
     words: ['friends', 'friend', 'dost', 'dosto', 'doston', 'दोस्त', 'दोस्तों', 'நண்பர்கள்'] },
-  { key: 'confidence', label: 'Speaking with confidence', phrase: { hi: 'Confidence', ta: 'Confidence' },
+  { key: 'confidence', label: 'Speaking with confidence', phrase: { hi: 'Confidence', ta: 'Confidence', en: 'confidence' },
     words: ['confidence', 'confident', 'darr', 'dar', 'hesitation', 'कॉन्फिडेंस', 'डर', 'பயம்'] },
 ];
 
@@ -130,16 +172,29 @@ const LINES = {
     notNow: "Paravaillai! Ready-aa irundha 'call me' sollunga.",
     letsCall: 'Vaanga, call-la pesalaam!',
   },
+  // English speakers learning Hindi: mostly English, sprinkled with easy Hindi.
+  en: {
+    askGoal: (target) => `${target}, how lovely! Kyun? Why do you want to learn it? Work, travel, or family?`,
+    confirm: (target, goal) =>
+      goal ? `${target} for ${goal.phrase.en}? Bahut accha! We'll practise together, step by step.`
+           : `Got it! ${target} it is. Hum saath mein practise karenge, no pressure.`,
+    offer: 'Shall I call you now? Bas 5 minute, just five minutes.',
+    notNow: "No problem! Whenever you're ready, just say 'call me'.",
+    letsCall: "Chalo, let's practise on a call!",
+  },
 };
 
 function lines(pair) {
-  return pair && PAIRS[pair]?.mother === 'Tamil' ? LINES.ta : LINES.hi;
+  const mother = pair && PAIRS[pair]?.mother;
+  if (mother === 'Tamil') return LINES.ta;
+  if (mother === 'English') return LINES.en;
+  return LINES.hi;
 }
 
 export const GREETING = "Hi! I'm Kiki. Which language do you want to speak, and why?";
 export const NOT_HEARD = 'Kuch suna nahi! Mic ko daba ke rakho aur bolo.';
 export const NOT_UNDERSTOOD =
-  'Sorry, samajh nahi aaya. English, Hindi ya Kannada — kaunsi bhasha bolni hai? Neeche button bhi daba sakte ho.';
+  "Sorry, samajh nahi aaya. Which language do you want to speak — English, Hindi ya Kannada? Neeche button bhi hai.";
 
 export const say = {
   askGoal: (pair) => lines(pair).askGoal(PAIRS[pair].target),
