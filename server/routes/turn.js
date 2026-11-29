@@ -3,7 +3,7 @@
 // mode "call": one turn of a live call (demo script for now; the LLM arrives in Phase 4).
 import { Router } from 'express';
 import { users, messages, calls } from '../db.js';
-import { demoLine } from '../services/demoScript.js';
+import * as brain from '../services/brain.js';
 import { PAIRS } from '../services/languages.js';
 import {
   detectPair, detectGoal, detectName, goalByKey, goalByLabel,
@@ -12,6 +12,8 @@ import {
 import { onboardingStep, publicUser } from '../services/userView.js';
 
 const router = Router();
+// Express 4 doesn't catch errors from async handlers: pass them to the error middleware.
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 function kikiSays(userId, text, meta = {}) {
   return messages.add({ userId, role: 'kiki', text, meta: { voice: true, ...meta } });
@@ -29,7 +31,7 @@ function setPair(user, pair) {
 }
 
 // After language or goal changes: ask for what's missing, or confirm and offer the call.
-function nextOnboardingReplies(user, out) {
+function nextOnboardingReplies(user, out, goalPhrase = null) {
   const pair = publicUser(user).pair;
   const step = onboardingStep(user);
   if (step === 'language') {
@@ -38,7 +40,8 @@ function nextOnboardingReplies(user, out) {
     out.push(kikiSays(user.id, say.askGoal(pair)));
   } else {
     users.update(user.id, { onboarded: 1 });
-    out.push(kikiSays(user.id, say.confirm(pair, goalByLabel(user.goal))));
+    const goal = goalByLabel(user.goal) || (goalPhrase ? { phrase: { hi: goalPhrase, ta: goalPhrase, en: goalPhrase.toLowerCase() } } : null);
+    out.push(kikiSays(user.id, say.confirm(pair, goal)));
     out.push(offerCall(user.id, pair));
   }
 }
@@ -51,7 +54,7 @@ function answerOffer(user, offer, answer, out) {
   return null;
 }
 
-router.post('/', (req, res) => {
+router.post('/', wrap(async (req, res) => {
   const { userId, mode = 'chat', text, sttLang, durationMs, pair, goal, action, messageId } = req.body || {};
   let user = typeof userId === 'string' ? users.get(userId) : null;
   if (!user) return res.status(404).json({ error: 'user_not_found' });
@@ -107,13 +110,27 @@ router.post('/', (req, res) => {
       if (p) user = setPair(user, p);
     }
     const g = detectGoal(spoken);
-    if (g && !user.goal) {
-      user = users.update(user.id, { goal: g.label });
-    } else if (step === 'goal' && !user.goal) {
+    if (g && !user.goal) user = users.update(user.id, { goal: g.label });
+
+    // Keywords couldn't tell? Ask the LLM (only when a key is set; saves quota otherwise).
+    let goalPhrase = null;
+    const missingPair = onboardingStep(user) === 'language';
+    if (missingPair || !user.goal) {
+      const ai = await brain.extractOnboarding(spoken);
+      if (ai) {
+        if (missingPair && ai.pair) user = setPair(user, ai.pair);
+        if (!user.goal && ai.goal) {
+          user = users.update(user.id, { goal: ai.goal });
+          goalPhrase = ai.goal;
+        }
+        if (!user.name && ai.name) user = users.update(user.id, { name: ai.name });
+      }
+    }
+    if (step === 'goal' && !user.goal) {
       // We asked "why?" and got an answer we can't categorise: keep their own words.
       user = users.update(user.id, { goal: spoken.slice(0, 120) });
     }
-    nextOnboardingReplies(user, out);
+    nextOnboardingReplies(user, out, goalPhrase);
     return res.json({ user: publicUser(users.get(user.id)), messages: out });
   }
 
@@ -127,10 +144,10 @@ router.post('/', (req, res) => {
     out.push(offerCall(user.id, p));
   }
   res.json({ user: publicUser(users.get(user.id)), messages: out, action: resultAction });
-});
+}));
 
 // ---- One turn of a call ----
-function callTurn(req, res, user) {
+async function callTurn(req, res, user) {
   const { callId, text } = req.body || {};
   const call = calls.get(Number(callId));
   if (!call || call.user_id !== user.id) return res.status(404).json({ error: 'call_not_found' });
@@ -142,11 +159,16 @@ function callTurn(req, res, user) {
 
   messages.add({ userId: user.id, callId: call.id, role: 'user', text: transcript, kind: 'call' });
 
-  // Demo mode: next scripted line, whatever was said.
-  const out = demoLine(pair, calls.kikiTurns(call.id));
+  // LLM reply (or the next demo-script line when no key is set).
+  const out = await brain.reply({ user, pair, callId: call.id, dial: user.dial, kikiTurnsSoFar: calls.kikiTurns(call.id) });
   const kiki = messages.add({
     userId: user.id, callId: call.id, role: 'kiki', text: out.reply, kind: 'call',
-    meta: { recasts: out.recasts, used: out.target_words_user_used_correctly, introduced: out.target_words_kiki_introduced },
+    meta: {
+      recasts: out.recasts,
+      used: out.target_words_user_used_correctly,
+      introduced: out.target_words_kiki_introduced,
+      struggling: out.user_struggling,
+    },
   });
 
   res.json({
@@ -154,8 +176,9 @@ function callTurn(req, res, user) {
     transcript,
     recasts: out.recasts,
     kikiMessageId: kiki.id,
-    action: out.isLast ? 'end_call' : null, // the closing line ends the scripted call
-    suggestion: out.suggest,
+    action: out.call_should_end ? 'end_call' : null, // goodbye said (or the demo script's closing line)
+    suggestion: brain.demoMode() ? out.suggest : null,
+    llmError: out.llmError || null,
     dial: user.dial,
   });
 }

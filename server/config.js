@@ -29,11 +29,28 @@ const LLM_KEYS = {
   anthropic: read('ANTHROPIC_API_KEY'),
 };
 
+// Fast, low-cost chat models. Checked against each provider's model list (Nov 2026):
+// gemini-2.0-flash is shut down; gemini-3.5-flash-lite is Google's fast, stable lite model.
 const DEFAULT_MODELS = {
   openai: 'gpt-4o-mini',
-  gemini: 'gemini-2.0-flash',
+  gemini: 'gemini-3.5-flash-lite',
   anthropic: 'claude-haiku-5-5',
 };
+
+// A model name that clearly belongs to another provider (e.g. the template's gpt-4o-mini
+// left in place with LLM_PROVIDER=gemini) is ignored in favour of the provider's default.
+const MODEL_PREFIX = { openai: /^(gpt|o\d|chatgpt)/i, gemini: /^gemini/i, anthropic: /^claude/i };
+function modelFor(provider) {
+  const m = read('LLM_MODEL');
+  if (!provider) return null;
+  if (!m) return DEFAULT_MODELS[provider];
+  const belongsElsewhere = Object.entries(MODEL_PREFIX).some(([p, re]) => p !== provider && re.test(m));
+  if (belongsElsewhere) {
+    console.warn(`LLM_MODEL=${m} is not a ${provider} model; using ${DEFAULT_MODELS[provider]} instead.`);
+    return DEFAULT_MODELS[provider];
+  }
+  return m;
+}
 
 // Use LLM_PROVIDER if given; otherwise fall back to whichever provider has a key.
 const requestedProvider = read('LLM_PROVIDER').toLowerCase();
@@ -53,9 +70,12 @@ export const config = {
     enabled: llmEnabled,
     provider: llmEnabled ? provider : null,
     requestedProvider: requestedProvider || null,
-    model: read('LLM_MODEL') || (provider ? DEFAULT_MODELS[provider] : null),
+    model: modelFor(provider),
     apiKey: llmEnabled ? LLM_KEYS[provider] : null,
     temperature: num('LLM_TEMPERATURE', 0.4),
+    // Your provider's requests-per-day limit (see AI Studio → Rate limits for Gemini).
+    // Only used to show "requests left today"; blank = unknown.
+    dailyLimit: num('LLM_DAILY_LIMIT', null),
   },
 
   sarvam: {

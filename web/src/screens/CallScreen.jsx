@@ -243,6 +243,8 @@ export default function CallScreen({ user, onEnded }) {
         if (typeof res.dial === 'number') setDial(res.dial);
         setSuggestion(res.suggestion || null);
         addCaption({ id: res.kikiMessageId, role: 'kiki', text: res.text, recasts: res.recasts });
+        if (res.llmError === 'quota') addCaption({ id: `q-${Date.now()}`, role: 'system', text: 'The AI’s daily quota is used up, so Kiki is ending the call.' });
+        else if (res.llmError === 'error') addCaption({ id: `q-${Date.now()}`, role: 'system', text: 'The AI didn’t answer in time; Kiki asked you to repeat.' });
         await kikiSays({ id: res.kikiMessageId, text: res.text });
         if (res.action === 'end_call') return endRef.current('script');
       }

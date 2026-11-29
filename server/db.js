@@ -146,6 +146,12 @@ export const messages = {
     db.prepare('UPDATE messages SET meta = ? WHERE id = ?').run(JSON.stringify({ ...msg.meta, ...patch }), id);
     return messages.get(id);
   },
+  // The last `limit` messages of a call, oldest first.
+  listCall: (callId, limit = 12) =>
+    db
+      .prepare('SELECT * FROM (SELECT * FROM messages WHERE call_id = ? AND kind = ? ORDER BY id DESC LIMIT ?) ORDER BY id')
+      .all(callId, 'call', limit)
+      .map(parseMessage),
   // The latest call offer that hasn't been answered yet, if any.
   pendingOffer: (userId) => {
     const rows = db
@@ -173,4 +179,41 @@ export const calls = {
   // Any call left open (tab closed mid-call) gets closed when a new one starts.
   closeOpen: (userId) =>
     db.prepare('UPDATE calls SET ended_at = ? WHERE user_id = ? AND ended_at IS NULL').run(now(), userId),
+};
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS llm_usage (
+    day           TEXT,     -- YYYY-MM-DD in Pacific time (when Google resets daily quotas)
+    provider      TEXT,
+    model         TEXT,
+    requests      INTEGER DEFAULT 0,  -- every HTTP request sent, including retries
+    failures      INTEGER DEFAULT 0,
+    rate_limited  INTEGER DEFAULT 0,  -- 429 "quota exceeded" answers
+    input_tokens  INTEGER DEFAULT 0,
+    output_tokens INTEGER DEFAULT 0,
+    PRIMARY KEY (day, provider, model)
+  );
+`);
+
+export const memory = {
+  list: (userId, limit = 20) =>
+    db.prepare('SELECT fact FROM memory_facts WHERE user_id = ? ORDER BY id DESC LIMIT ?').all(userId, limit).map((r) => r.fact).reverse(),
+  // Adds facts that aren't already known (case-insensitive) and keeps the newest 40.
+  add: db.transaction((userId, facts) => {
+    const known = new Set(memory.list(userId, 100).map((f) => f.toLowerCase()));
+    for (const raw of facts || []) {
+      const fact = String(raw || '').trim().slice(0, 160);
+      if (fact.length < 4 || known.has(fact.toLowerCase())) continue;
+      known.add(fact.toLowerCase());
+      db.prepare('INSERT INTO memory_facts (user_id, fact, created_at) VALUES (?, ?, ?)').run(userId, fact, now());
+    }
+    db.prepare(
+      'DELETE FROM memory_facts WHERE user_id = ? AND id NOT IN (SELECT id FROM memory_facts WHERE user_id = ? ORDER BY id DESC LIMIT 40)',
+    ).run(userId, userId);
+  }),
+};
+
+export const words = {
+  known: (userId, limit = 40) =>
+    db.prepare('SELECT word FROM words WHERE user_id = ? ORDER BY correct_uses DESC, first_seen DESC LIMIT ?').all(userId, limit).map((r) => r.word),
 };

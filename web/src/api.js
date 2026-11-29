@@ -23,6 +23,7 @@ async function request(path, { method = 'GET', body } = {}) {
 
 export const api = {
   status: () => request('/api/status'),
+  usage: () => request('/api/usage'),
   // Get-or-create the local user → { user, messages }
   user: (id) => request('/api/user', { method: 'POST', body: id ? { id } : {} }),
   reset: (id) => request('/api/user/reset', { method: 'POST', body: { id } }),

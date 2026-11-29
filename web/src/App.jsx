@@ -29,6 +29,8 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [pending, setPending] = useState(false);
   const [inCall, setInCall] = useState(false);
+  const [usage, setUsage] = useState(null);
+  const refreshUsage = useCallback(() => api.usage().then(setUsage).catch(() => {}), []);
 
   // Load status + the local user; keep retrying until the server is up.
   useEffect(() => {
@@ -40,6 +42,7 @@ export default function App() {
         if (cancelled) return;
         setStatus(s);
         setStatusError(false);
+        refreshUsage();
         setUser(u.user);
         setMessages(u.messages);
         saveUserId(u.user.id);
@@ -71,6 +74,7 @@ export default function App() {
       try {
         const res = await api.turn(user.id, body);
         setUser(res.user);
+        if (user.step !== 'ready') refreshUsage(); // onboarding may have asked the AI
         setMessages((m) => {
           const updated = m.filter((x) => x.id !== tempId);
           // An answered offer changes an existing message's buttons.
@@ -88,7 +92,7 @@ export default function App() {
         setPending(false);
       }
     },
-    [user],
+    [user, refreshUsage],
   );
 
   const reset = useCallback(async () => {
@@ -111,6 +115,7 @@ export default function App() {
       <ChatScreen
         status={status}
         statusError={statusError}
+        usage={usage}
         user={user}
         messages={messages}
         pending={pending}
@@ -128,6 +133,7 @@ export default function App() {
             if (res.user) setUser(res.user);
             if (res.messages?.length) setMessages((m) => [...m, ...res.messages]);
             setInCall(false);
+            refreshUsage();
           }}
         />
       )}

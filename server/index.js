@@ -7,6 +7,7 @@ import statusRouter from './routes/status.js';
 import userRouter from './routes/user.js';
 import turnRouter from './routes/turn.js';
 import callRouter from './routes/call.js';
+import usageRouter from './routes/usage.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -17,6 +18,7 @@ app.use('/api/status', statusRouter);
 app.use('/api/user', userRouter);
 app.use('/api/turn', turnRouter);
 app.use('/api/call', callRouter);
+app.use('/api/usage', usageRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
 
 // ---- Frontend (built by Vite into web/dist) ----
@@ -42,6 +44,6 @@ app.listen(config.port, () => {
   const s = featureStatus();
   console.log(`KIKI listening on http://localhost:${config.port}`);
   console.log(`  db:  ${dbPath}`);
-  console.log(`  llm: ${s.llm === 'not_set' ? 'LLM key not set → demo mode' : `${s.llm} (${s.llmModel})`}`);
+  console.log(`  llm: ${s.llm === 'not_set' ? 'LLM key not set → demo mode' : `${s.llm} (${s.llmModel})${config.llm.dailyLimit ? `, daily limit ${config.llm.dailyLimit}` : ''}`}`);
   console.log(`  voice: ${s.stt === 'sarvam' ? 'Sarvam' : 'browser (SARVAM_API_KEY key not set)'}`);
 });

@@ -6,6 +6,7 @@ import MessageBubble, { PendingBubble } from '../components/MessageBubble.jsx';
 import QuickReplies from '../components/QuickReplies.jsx';
 import Toast from '../components/Toast.jsx';
 import VoicePicker from '../components/VoicePicker.jsx';
+import UsageSheet from '../components/UsageSheet.jsx';
 import { browserSttSupported } from '../voice/browserStt.js';
 import * as player from '../voice/player.js';
 
@@ -67,11 +68,12 @@ function useElapsed(running) {
   return ms;
 }
 
-export default function ChatScreen({ status, statusError, user, messages, pending, onSend, onReset, onStartCall }) {
+export default function ChatScreen({ status, statusError, usage, user, messages, pending, onSend, onReset, onStartCall }) {
   const { playingId, progress } = usePlayer();
   const [toast, setToast] = useState(null);
   const [recording, setRecording] = useState(false);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
   const [interim, setInterim] = useState('');
   const [micLang, setMicLang] = useState(() => store.get('kiki_mic_lang', null));
   const elapsed = useElapsed(recording);
@@ -213,10 +215,13 @@ export default function ChatScreen({ status, statusError, user, messages, pendin
         onCall={user?.step === 'ready' ? () => onStartCall?.() : undefined}
         menu={[
           { label: 'Kiki’s voice', onClick: () => setVoicePickerOpen(true) },
+          ...(status?.llm && status.llm !== 'not_set'
+            ? [{ label: `${{ gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude' }[status.llm] || 'AI'} usage`, onClick: () => setUsageOpen(true) }]
+            : []),
           { label: 'Reset demo', onClick: onReset },
         ]}
       />
-      <StatusBanner status={status} error={statusError} />
+      <StatusBanner status={status} error={statusError} usage={usage} />
 
       <main className="chat-wallpaper flex-1 overflow-y-auto px-3 py-3" aria-label="Chat with Kiki">
         <div className="flex flex-col gap-1.5">
@@ -298,6 +303,7 @@ export default function ChatScreen({ status, statusError, user, messages, pendin
       </footer>
 
       <VoicePicker open={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />
+      <UsageSheet open={usageOpen} onClose={() => setUsageOpen(false)} />
       <Toast message={toast} />
     </div>
   );

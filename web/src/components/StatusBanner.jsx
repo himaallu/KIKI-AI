@@ -1,6 +1,8 @@
 // Shows which features are running on fallbacks. Uses the exact words "key not set"
 // (hackathon rule) so reviewers can see why a feature is in demo/browser mode.
-export function bannerMessages(status, error) {
+const PROVIDER_NAME = { gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude' };
+
+export function bannerMessages(status, error, usage) {
   if (error) return [{ tone: 'error', text: 'Server not reachable — retrying…' }];
   if (!status) return [];
   const out = [];
@@ -8,11 +10,20 @@ export function bannerMessages(status, error) {
   if (status.stt === 'browser' || status.tts === 'browser') {
     out.push({ tone: 'info', text: 'Browser voice in use — SARVAM_API_KEY key not set' });
   }
+  if (usage?.enabled) {
+    const name = PROVIDER_NAME[usage.provider] || 'AI';
+    const limitedToday = usage.today?.rateLimited > 0;
+    if (limitedToday || usage.remainingToday === 0) {
+      out.push({ tone: 'error', text: `${name} daily quota used up — calls end early until it resets` });
+    } else if (usage.remainingToday != null && usage.remainingToday <= 20) {
+      out.push({ tone: 'warn', text: `${name}: only ${usage.remainingToday} requests left today` });
+    }
+  }
   return out;
 }
 
-export default function StatusBanner({ status, error }) {
-  const messages = bannerMessages(status, error);
+export default function StatusBanner({ status, error, usage }) {
+  const messages = bannerMessages(status, error, usage);
   if (!messages.length) return null;
   return (
     <div className="flex flex-col gap-px border-b border-black/5" role="status" aria-live="polite">
@@ -21,7 +32,7 @@ export default function StatusBanner({ status, error }) {
           key={m.text}
           className={
             'px-3 py-1.5 text-center text-xs font-medium ' +
-            (m.tone === 'error' ? 'bg-red-100 text-red-800' : 'bg-wa-notice text-[#54656F]')
+            (m.tone === 'error' ? 'bg-red-100 text-red-800' : m.tone === 'warn' ? 'bg-orange-100 text-orange-900' : 'bg-wa-notice text-[#54656F]')
           }
         >
           {m.text}

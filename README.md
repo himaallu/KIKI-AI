@@ -6,7 +6,7 @@ Today, Indians try to learn a language by **tapping through apps and filling tex
 
 The real product lives on WhatsApp. This prototype is a mobile web app styled like WhatsApp.
 
-> 🚧 Work in progress. Phases 1–3 are done (skeleton; voice chat + onboarding; live call in demo mode): see [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+> 🚧 Work in progress. Phases 1–4 are done (skeleton; voice chat + onboarding; live call; real AI with Gemini/OpenAI/Claude + usage counter). Sarvam voice is not built yet: see [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 
 ## How you talk to Kiki
 
@@ -47,9 +47,10 @@ Copy `.env.example` to `.env` and fill in only what you have. Every variable is 
 | `PORT` | `3000` | HTTP port |
 | `DATA_DIR` | `/data` (Docker), `./data` (local) | Where the SQLite file lives |
 | `LLM_PROVIDER` | auto-detect from keys | `openai`, `gemini` or `anthropic` |
-| `LLM_MODEL` | provider default | Any chat model from that provider |
+| `LLM_MODEL` | provider default (`gemini-3.5-flash-lite`, `gpt-4o-mini`, `claude-haiku-5-5`) | Any chat model from that provider; a model from another provider is ignored |
 | `OPENAI_API_KEY` / `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` | — | LLM key. Without one → scripted demo mode |
 | `LLM_TEMPERATURE` | `0.4` | LLM sampling temperature |
+| `LLM_DAILY_LIMIT` | — | Your plan's requests/day (for Gemini: AI Studio → Rate limits). Only used to show *requests left today* |
 | `SARVAM_API_KEY` | — | Sarvam speech-to-text and text-to-speech. Without it → browser speech |
 | `SARVAM_TTS_SPEAKER` | — | Sarvam voice name |
 | `SILENCE_END_MS` | `1500` | Silence that ends your turn in a call (extended automatically for unfinished sentences) |
@@ -62,11 +63,21 @@ Placeholder values copied unchanged from `.env.example` (e.g. `your_openai_key_h
 
 | Feature | No keys | With keys |
 | --- | --- | --- |
-| Kiki's replies | Scripted demo conversation | LLM (`LLM_PROVIDER`) |
+| Kiki's replies | Scripted demo conversation (with *try saying* hints) | LLM (`LLM_PROVIDER`): replies to what you said, recasts mistakes, remembers facts across calls |
+| Onboarding | Keyword detection | Keywords first; the LLM only when keywords can't tell |
 | Speech-to-text | Browser Web Speech API (**Chrome only**) | Sarvam AI |
 | Text-to-speech | Browser `speechSynthesis` | Sarvam AI |
 
 `GET /api/status` reports which features are on, without ever exposing key values.
+
+### Using Gemini (free tier)
+
+1. Get a key in [Google AI Studio](https://aistudio.google.com/apikey).
+2. `cp .env.example .env`, then set `LLM_PROVIDER=gemini`, leave `LLM_MODEL=` empty and paste the key after `GEMINI_API_KEY=` (no quotes).
+3. Optional: set `LLM_DAILY_LIMIT` to your requests-per-day limit from AI Studio → Rate limits.
+4. Restart: `docker compose up --force-recreate`.
+
+**⋮ → Gemini usage** shows how many requests Kiki has sent today and in total, tokens, failures, and how many are left (based on `LLM_DAILY_LIMIT`; counts reset at midnight Pacific like Google's quotas). Google's API doesn't report remaining quota, and requests made with the same key outside this app aren't counted. The server logs every request: `[llm] gemini gemini-3.5-flash-lite · call reply · 886 ms · 769 in / 199 out · 2/500 requests today`. `GET /api/usage` returns the same numbers as JSON.
 
 ## Stack
 

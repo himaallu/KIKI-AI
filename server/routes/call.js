@@ -2,10 +2,11 @@
 import { Router } from 'express';
 import { users, messages, calls } from '../db.js';
 import { config } from '../config.js';
-import { demoLine } from '../services/demoScript.js';
+import { greeting, demoMode } from '../services/brain.js';
 import { publicUser } from '../services/userView.js';
 
 const router = Router();
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 function ownCall(user, callId) {
   const call = calls.get(Number(callId));
@@ -13,7 +14,7 @@ function ownCall(user, callId) {
 }
 
 // Start a call: Kiki speaks first.
-router.post('/start', (req, res) => {
+router.post('/start', wrap(async (req, res) => {
   const user = users.get(req.body?.userId);
   if (!user) return res.status(404).json({ error: 'user_not_found' });
   const pu = publicUser(user);
@@ -21,8 +22,8 @@ router.post('/start', (req, res) => {
 
   calls.closeOpen(user.id);
   const call = calls.create(user.id);
-  // Phase 4 replaces this with an LLM greeting when a key is set.
-  const first = demoLine(pu.pair, 0);
+  // Kiki speaks first: an LLM greeting (using what she remembers), or the demo script's opener.
+  const first = await greeting({ user, pair: pu.pair, callId: call.id, dial: user.dial });
   const msg = messages.add({ userId: user.id, callId: call.id, role: 'kiki', text: first.reply, kind: 'call', meta: { recasts: [] } });
 
   res.json({
@@ -31,13 +32,14 @@ router.post('/start', (req, res) => {
     user: pu,
     dial: user.dial,
     kiki: { id: msg.id, text: msg.text, recasts: [] },
-    // Scripted call (no LLM yet): the screen shows what to say next.
-    demoMode: true,
-    suggestion: first.suggest,
+    // Scripted call (no LLM key): the screen shows what to say next.
+    demoMode: demoMode(),
+    suggestion: demoMode() ? first.suggest : null,
+    llmError: first.llmError || null,
     maxCallSeconds: config.behaviour.maxCallSeconds,
     silenceEndMs: config.behaviour.silenceEndMs,
   });
-});
+}));
 
 // End a call: close it and post a "Voice call" entry in the chat.
 // (Phase 5 adds the recap card and the dial increase here.)
