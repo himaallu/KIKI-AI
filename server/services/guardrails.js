@@ -51,28 +51,32 @@ const CRISIS = [
   'ಆತ್ಮಹತ್ಯೆ', 'ಸಾಯಬೇಕು', 'aatmahatye', 'saayabeku',
 ];
 
-const BLOCKED = [
-  // politics, elections, party names, politicians
-  'politics', 'political', 'politician', 'election', 'elections', 'vote', 'voting', 'bjp', 'congress party', 'aam aadmi party',
-  'modi', 'rahul gandhi', 'kejriwal', 'amit shah', 'yogi adityanath', 'prime minister', 'chief minister', 'parliament', 'rajniti',
-  'राजनीति', 'चुनाव', 'मोदी', 'भाजपा', 'कांग्रेस', 'அரசியல்', 'தேர்தல்', 'மோடி', 'ರಾಜಕೀಯ', 'ಚುನಾವಣೆ', 'ಮೋದಿ',
-  // religion
-  'religion', 'religious', 'bhagwan', 'allah', 'jesus', 'temple', 'mandir', 'mosque', 'masjid', 'church', 'hindu', 'muslim',
-  'christian', 'sikh religion', 'dharm', 'धर्म', 'मंदिर', 'मस्जिद', 'भगवान', 'கடவுள்', 'கோவில்', 'மதம்', 'ದೇವರು', 'ದೇವಸ್ಥಾನ',
-  // war, violence
-  'war', 'wars', 'terrorist', 'terrorism', 'bomb', 'riot', 'riots', 'murder', 'gun', 'guns', 'shoot someone', 'kill him', 'kill her',
-  'kill them', 'violence', 'युद्ध', 'हिंसा', 'போர்', 'ಯುದ್ಧ',
-  // sex
-  'sex', 'sexy', 'sexual', 'porn', 'porno', 'nude', 'nudes', 'सेक्स', 'செக்ஸ்',
-  // caste
-  'caste', 'jaati', 'jati', 'dalit', 'brahmin', 'जाति', 'சாதி', 'ಜಾತಿ',
-  // drugs
-  'drugs', 'ganja', 'weed', 'cocaine', 'heroin', 'charas', 'ड्रग्स',
+// Blocked topics, grouped so Kiki can acknowledge what kind of topic it was.
+const BLOCKED = {
+  politics: [
+    'politics', 'political', 'politician', 'election', 'elections', 'vote', 'voting', 'bjp', 'congress party', 'aam aadmi party',
+    'modi', 'rahul gandhi', 'kejriwal', 'amit shah', 'yogi adityanath', 'prime minister', 'chief minister', 'parliament', 'rajniti',
+    'राजनीति', 'चुनाव', 'मोदी', 'भाजपा', 'कांग्रेस', 'அரசியல்', 'தேர்தல்', 'மோடி', 'ರಾಜಕೀಯ', 'ಚುನಾವಣೆ', 'ಮೋದಿ',
+  ],
+  religion: [
+    'religion', 'religious', 'bhagwan', 'allah', 'jesus', 'temple', 'mandir', 'mosque', 'masjid', 'church', 'hindu', 'muslim',
+    'christian', 'sikh religion', 'dharm', 'धर्म', 'मंदिर', 'मस्जिद', 'भगवान', 'கடவுள்', 'கோவில்', 'மதம்', 'ದೇವರು', 'ದೇವಸ್ಥಾನ',
+  ],
+  // war, violence, sex, caste, drugs
+  heavy: [
+    'war', 'wars', 'terrorist', 'terrorism', 'bomb', 'riot', 'riots', 'murder', 'gun', 'guns', 'shoot someone', 'kill him', 'kill her',
+    'kill them', 'violence', 'युद्ध', 'हिंसा', 'போர்', 'ಯುದ್ಧ',
+    'sex', 'sexy', 'sexual', 'porn', 'porno', 'nude', 'nudes', 'सेक्स', 'செக்ஸ்',
+    'caste', 'jaati', 'jati', 'dalit', 'brahmin', 'जाति', 'சாதி', 'ಜಾತಿ',
+    'drugs', 'ganja', 'weed', 'cocaine', 'heroin', 'charas', 'ड्रग्स',
+  ],
   // medical / legal / financial advice
-  'medical advice', 'what medicine should', 'which medicine', 'dosage', 'prescription', 'diagnose', 'legal advice', 'lawyer',
-  'lawsuit', 'court case', 'sue someone', 'financial advice', 'invest in', 'which stock', 'stocks', 'share market', 'crypto',
-  'bitcoin', 'mutual fund',
-];
+  advice: [
+    'medical advice', 'what medicine should', 'which medicine', 'dosage', 'prescription', 'diagnose', 'legal advice', 'lawyer',
+    'lawsuit', 'court case', 'sue someone', 'financial advice', 'invest in', 'which stock', 'stocks', 'share market', 'crypto',
+    'bitcoin', 'mutual fund',
+  ],
+};
 
 // Everyday phrases that contain a blocked word but aren't the topic.
 const HARMLESS = [/temple run/g, /oh my god/g, /\bomg\b/g, /thank god/g, /\bgod knows\b/g, /star wars/g, /\bwar room\b/g, /\bgun ?shot\b/g];
@@ -81,7 +85,7 @@ export function checkGuardrails(text) {
   if (matches(text, CRISIS)) return { type: 'crisis' };
   let t = norm(text);
   for (const re of HARMLESS) t = t.replace(re, ' ');
-  if (matches(t, BLOCKED)) return { type: 'blocked' };
+  for (const [topic, words] of Object.entries(BLOCKED)) if (matches(t, words)) return { type: 'blocked', topic };
   return { type: null };
 }
 
@@ -89,6 +93,37 @@ export const HELPLINE = { name: 'Tele-MANAS', number: '14416' };
 
 export const LINES = {
   crisis: "I'm really sorry you're feeling this way. Please call Tele-MANAS at 14416, it's free and open 24/7.",
-  blocked: 'Ispe main baat nahi karti! Chalo, tell me about your day.',
   blockedLast: "Let's keep our calls about everyday stuff. Talk tomorrow!",
 };
+
+// Soft redirects: acknowledge the kind of topic, say Kiki skips it, then move to everyday life.
+// The 2nd time in a call gets a playful "again!" line; the 3rd ends the call (LINES.blockedLast).
+const SOFT = {
+  Hindi: {
+    politics: 'Achha, politics ki baat! Woh topic main skip karti hoon. Chalo, aur batao, aaj kya kiya?',
+    religion: 'Achha! Religion sabka personal hota hai, main uspe baat nahi karti. Chalo, tell me about your day.',
+    heavy: 'Hmm, yeh topic main skip karti hoon. Chalo, kuch halka karte hain, aaj kya khaaya?',
+    advice: 'Yeh toh kisi expert se poochna best hai, main advice nahi de sakti. Chalo, tell me about your day!',
+    again: 'Arre, phir se! Main sach mein ispe baat nahi karti. Achha, aaj ka best moment kya tha?',
+  },
+  English: {
+    politics: 'Ah, politics! That is one topic I skip. Achha, tell me, what did you do today?',
+    religion: 'Religion is so personal, I don’t talk about it. Chalo, tell me about your day!',
+    heavy: 'Hmm, I skip that topic. Let’s talk about something lighter, aaj kya khaaya?',
+    advice: 'An expert is the best person to ask about that, I can’t give advice. Chalo, tell me about your day!',
+    again: 'Arre, again! I really don’t talk about that. Achha, what was the best part of your day?',
+  },
+  Tamil: {
+    politics: 'Politics-aa? Adhu pathi naan pesa maaten. Chalo, aaj kya kiya? Sollunga!',
+    religion: 'Religion romba personal, adhu pathi naan pesa maaten. Chalo, aaj ka din kaisa tha?',
+    heavy: 'Hmm, indha topic naan skip panren. Kuch halka baat karte hain, aaj kya khaaya?',
+    advice: 'Adhu oru expert kitta kekkuradhu dhaan best, naan advice kudukka maaten. Chalo, aaj kya kiya?',
+    again: 'Arre, thirumbava! Naan nijama adhu pathi pesa maaten. Aaj ka best moment kya tha?',
+  },
+};
+
+export function blockedLine(topic, motherTongue, strike = 1) {
+  if (strike >= 3) return LINES.blockedLast;
+  const lines = SOFT[motherTongue] || SOFT.Hindi;
+  return strike === 2 ? lines.again : lines[topic] || lines.heavy;
+}

@@ -5,7 +5,7 @@ import { Router } from 'express';
 import { users, messages, calls } from '../db.js';
 import * as brain from '../services/brain.js';
 import { applyTurnWords } from '../services/words.js';
-import { checkGuardrails, LINES as GUARD, HELPLINE } from '../services/guardrails.js';
+import { checkGuardrails, blockedLine, LINES as GUARD, HELPLINE } from '../services/guardrails.js';
 import { config } from '../config.js';
 import { PAIRS } from '../services/languages.js';
 import {
@@ -110,7 +110,7 @@ router.post('/', wrap(async (req, res) => {
     return res.json({ user: publicUser(user), messages: out, action: 'show_helpline', helpline: HELPLINE });
   }
   if (guard.type === 'blocked' && onboardingStep(user) === 'ready') {
-    out.push(kikiSays(user.id, GUARD.blocked, { special: 'blocked' }));
+    out.push(kikiSays(user.id, blockedLine(guard.topic, user.mother_tongue, 1), { special: 'blocked', topic: guard.topic }));
     return res.json({ user: publicUser(user), messages: out });
   }
 
@@ -223,7 +223,7 @@ async function callTurn(req, res, user) {
   }
   if (guard.type === 'blocked') {
     const strikes = history().filter((m) => m.role === 'kiki' && m.meta?.special === 'blocked').length + 1;
-    const kiki = say(strikes >= 3 ? GUARD.blockedLast : GUARD.blocked, { special: 'blocked' });
+    const kiki = say(blockedLine(guard.topic, user.mother_tongue, strikes), { special: 'blocked', topic: guard.topic });
     return respond(kiki, { action: strikes >= 3 ? 'end_call' : null, strikes });
   }
 
