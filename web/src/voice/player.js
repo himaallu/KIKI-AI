@@ -33,6 +33,22 @@ function byLang(prefix) {
 }
 
 // Kiki's lines are romanised Hinglish/Tanglish, which an Indian-English voice reads best.
+// Voices to try in order. The fallback deliberately switches between voices built into the
+// OS (localService) and Chrome's online Google voices: they go through different engines,
+// so if one is stuck the other usually still works. `null` = the browser's default voice.
+// Name of the voice that last actually played (undefined = none yet, '' = browser default).
+let lastGood;
+
+export function voiceCandidates(text) {
+  const remembered = lastGood === '' ? null : voices.find((v) => v.name === lastGood);
+  const first = lastGood !== undefined && remembered !== undefined ? remembered : pickVoice(text);
+  const english = voices.filter((v) => v.lang.toLowerCase().startsWith('en') && v !== first);
+  const other = first
+    ? best(english.filter((v) => v.localService !== first.localService)) || best(english)
+    : best(english);
+  return [first, other, null].filter((v, i, arr) => v !== undefined && arr.indexOf(v) === i);
+}
+
 export function pickVoice(text) {
   if (!voices.length) loadVoices();
   const s = scriptLang(text);
@@ -73,12 +89,20 @@ export function onPlaybackError(fn) {
 }
 
 const log = (...args) => console.info('[kiki-voice]', ...args);
-const START_TIMEOUT_MS = 3000;
+const START_TIMEOUT_MS = 2500;
 let watchdog = null;
+let poll = null;
+let endGuard = null;
+
+function clearTimers() {
+  clearInterval(timer);
+  clearInterval(poll);
+  clearTimeout(watchdog);
+  clearTimeout(endGuard);
+}
 
 function finish() {
-  clearInterval(timer);
-  clearTimeout(watchdog);
+  clearTimers();
   if (current) keepAlive.delete(current.utter);
   current = null;
   progress = 0;
@@ -93,26 +117,15 @@ function fail(item, reason) {
   errorListeners.forEach((fn) => fn({ id: item.id, reason }));
 }
 
-// Chrome (notably on macOS, after the mic has been used) can leave speechSynthesis
-// "paused" or stuck, so new speech queues up silently. Wake it up before speaking.
-function wake() {
-  try {
-    if (synth.paused) synth.resume();
-    synth.resume();
-  } catch {
-    /* ignore */
-  }
-}
+const describe = (v) => (v ? `${v.name} (${v.lang}, ${v.localService ? 'on-device' : 'online'})` : 'browser default');
+const engineState = () => `speaking=${synth.speaking} pending=${synth.pending} paused=${synth.paused}`;
 
-// attempt 0: best voice for the text · 1: browser default voice for en-IN · 2: browser default voice
-function speakItem(item, attempt) {
+function speakItem(item, attempt, candidates) {
+  const voice = candidates[attempt] ?? null;
   const utter = new SpeechSynthesisUtterance(item.text);
-  const voice = attempt === 0 ? pickVoice(item.text) : null;
   if (voice) {
     utter.voice = voice;
     utter.lang = voice.lang;
-  } else if (attempt === 1) {
-    utter.lang = 'en-IN';
   }
   utter.rate = 1;
   utter.pitch = 1;
@@ -120,20 +133,34 @@ function speakItem(item, attempt) {
   keepAlive.add(utter);
   const mine = () => current?.utter === utter;
 
-  utter.onstart = () => {
-    if (!mine()) return;
-    clearTimeout(watchdog);
+  // "Started" = Chrome fired onstart/onboundary, or its `speaking` flag is on
+  // (Chrome on macOS doesn't always fire onstart even while audio plays).
+  const markStarted = (how) => {
+    if (!mine() || current.startedAt) return;
     current.startedAt = performance.now();
-    // Timed progress as a fallback; boundary events refine it where supported.
+    current.startedBy = how;
+    lastGood = voice ? voice.name : ''; // remember what works on this device
+    clearTimeout(watchdog);
+    clearInterval(poll);
     clearInterval(timer);
     timer = setInterval(() => {
       if (!current) return;
       progress = Math.max(progress, Math.min(0.97, (performance.now() - current.startedAt) / current.estMs));
       emit();
     }, 100);
+    // If onend never arrives, don't block the next note forever.
+    endGuard = setTimeout(() => {
+      if (mine()) {
+        log(`no end event for note ${item.id} (${engineState()}); moving on`);
+        finish();
+      }
+    }, current.estMs * 2 + 5000);
     emit();
   };
+
+  utter.onstart = () => markStarted('event');
   utter.onboundary = (e) => {
+    markStarted('event');
     if (mine() && e.charIndex != null) {
       progress = Math.max(progress, Math.min(0.99, e.charIndex / item.text.length));
     }
@@ -141,41 +168,41 @@ function speakItem(item, attempt) {
   utter.onend = () => mine() && finish();
   utter.onerror = (e) => {
     if (!mine()) return;
-    log(`speech error "${e.error}" (voice: ${voice?.name || 'default'}, attempt ${attempt + 1})`);
+    log(`speech error "${e.error}" with ${describe(voice)}`);
     if (e.error === 'not-allowed') return fail(item, 'blocked');
     if (e.error === 'interrupted' || e.error === 'canceled') return finish();
-    retry(item, attempt, utter);
+    retry(item, attempt, candidates, utter);
   };
 
-  // If speech hasn't started after a few seconds, the engine is stuck: reset and retry.
+  clearInterval(poll);
+  poll = setInterval(() => synth.speaking && !synth.paused && markStarted('speaking-flag'), 100);
   clearTimeout(watchdog);
   watchdog = setTimeout(() => {
     if (!mine() || current.startedAt) return;
-    log(`voice note didn't start (voice: ${voice?.name || 'default'}, attempt ${attempt + 1})`);
-    retry(item, attempt, utter);
+    log(`note ${item.id} didn't start with ${describe(voice)} (${engineState()})`);
+    retry(item, attempt, candidates, utter);
   }, START_TIMEOUT_MS);
 
+  if (attempt === 0) log(`note ${item.id}: ${voices.length} voices available; trying ${candidates.map(describe).join(' → ')}`);
   emit();
-  wake();
+  if (synth.paused) synth.resume();
   synth.speak(utter);
-  wake();
 }
 
-function retry(item, attempt, utter) {
-  clearTimeout(watchdog);
+function retry(item, attempt, candidates, utter) {
+  clearTimers();
   keepAlive.delete(utter);
   current = { ...current, utter: null }; // ignore late events from the abandoned utterance
-  if (attempt >= 2) return fail(item, 'stuck');
+  if (attempt + 1 >= candidates.length) return fail(item, 'stuck');
   synth.cancel();
-  setTimeout(() => {
-    wake();
-    speakItem(item, attempt + 1);
-  }, 250);
+  setTimeout(() => speakItem(item, attempt + 1, candidates), 400);
 }
 
 function playNext() {
   if (!synth || current || !queue.length) return;
-  speakItem(queue.shift(), 0);
+  if (!voices.length) loadVoices();
+  const item = queue.shift();
+  speakItem(item, 0, voiceCandidates(item.text));
 }
 
 // Play one or more voice notes in order (replaces anything already playing).
@@ -183,22 +210,20 @@ export function play(items) {
   if (!synth) return;
   const wasBusy = stop();
   queue = (Array.isArray(items) ? items : [items]).filter((i) => i?.text);
-  // Chrome sometimes ignores speak() straight after cancel(): give it a moment.
-  if (wasBusy) setTimeout(playNext, 250);
-  else playNext();
+  // Chrome ignores speak() straight after cancel(): give it a moment.
+  setTimeout(playNext, wasBusy ? 300 : 30);
 }
 
 // Returns true if something had to be cancelled.
 export function stop() {
   queue = [];
-  clearTimeout(watchdog);
+  clearTimers();
   let busy = false;
   if (synth && (synth.speaking || synth.pending || current)) {
     busy = true;
     synth.cancel();
   }
   if (current) {
-    clearInterval(timer);
     keepAlive.delete(current.utter);
     current = null;
     progress = 0;
