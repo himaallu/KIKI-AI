@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import { users, messages, calls } from '../db.js';
 import { config } from '../config.js';
-import { greeting, demoMode } from '../services/brain.js';
+import { greeting, demoMode, forgetCall } from '../services/brain.js';
 import { buildRecap, postRecap } from '../services/recap.js';
 import { publicUser } from '../services/userView.js';
 
@@ -52,6 +52,7 @@ router.post('/end', (req, res) => {
 
   const alreadyEnded = Boolean(call.ended_at);
   const ended = calls.end(call.id);
+  forgetCall(call.id);
   const durationSec = Math.max(0, Math.round((Date.parse(ended.ended_at) - Date.parse(ended.started_at)) / 1000));
   let log = null;
   let recap = null;

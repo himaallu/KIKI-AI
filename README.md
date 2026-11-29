@@ -6,7 +6,7 @@ Today, Indians try to learn a language by **tapping through apps and filling tex
 
 The real product lives on WhatsApp. This prototype is a mobile web app styled like WhatsApp.
 
-> 🚧 Work in progress. Phases 1–5 are done (skeleton; voice chat + onboarding; live call; real AI with Gemini/OpenAI/Claude + usage counter; words, recap and language dial). Sarvam voice is not built yet: see [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+> 🚧 Work in progress. Phases 1–6 are done (skeleton; voice chat + onboarding; live call; real AI with Gemini/OpenAI/Claude + usage counter; words, recap and language dial; guardrails and failure handling). Sarvam voice is not built yet: see [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 
 ## How you talk to Kiki
 
@@ -22,6 +22,16 @@ Say yes to *"Shall I call you now?"* (or tap 📞 in the header once onboarded).
 - **Language dial:** starts at 20%. After a call where you used 5 or more target-language words correctly, Kiki speaks 10% more of that language next time (up to 90%).
 - **My words** (⋮ menu): *Understands* (words Kiki introduced) and *Can say* (words you've used correctly 3 times). During a call a toast shows *New word unlocked: office*.
 - **Simulate next day (demo)** (⋮ menu): Kiki messages first, following up on something she remembers (*"So, interview kaisa gaya? Call karein?"*), with Yes / Not now. The next call opens with that memory.
+
+### Safety and failure handling
+
+- **Guardrails run before the AI**, on every call turn and voice note (`server/services/guardrails.js`, keywords in English, Hinglish, Hindi, Tamil and Kannada):
+  - **Self-harm / crisis words** → Kiki says *"I'm really sorry you're feeling this way. Please call Tele-MANAS at 14416, it's free and open 24/7."*, a helpline screen shows **Tele-MANAS 14416 — free, 24/7** with a Call button, and the call is paused. The AI is never asked, and the topic isn't continued.
+  - **Blocked topics** (politics, elections, party names, religion, war, violence, sex, caste, drugs, medical/legal/financial advice) → *"Ispe main baat nahi karti! Chalo, tell me about your day."* The 3rd time in a call → *"Let's keep our calls about everyday stuff. Talk tomorrow!"* and the call ends. The AI's prompt also tells it to refuse anything the list misses.
+- **Noise / mishearing:** if Kiki hears sound but no words, very short text, or recognition confidence below `STT_MIN_CONFIDENCE` → *"Thoda shor hai, ek baar phir bolna?"*. Twice in a row → *"Lagta hai jagah noisy hai. Chalo, voice note bhej do, main sun lungi."*, the call ends, and you can send a voice note in the chat (with an AI key, Kiki answers voice notes).
+- **Silence:** no sound for 6 s → *"Koi baat nahi, take your time."*; another 6 s → an easier yes/no question (*"Did you have chai today?"*).
+- **Struggling:** when the AI notices you're stuck, Kiki uses 10% more of your mother tongue for the rest of that call (the saved dial doesn't change).
+- **Slow AI:** if a reply takes more than 2.5 s, Kiki fills the gap with a short *"Achha…"*.
 
 **Use Google Chrome** for voice input when no Sarvam key is set: browser speech recognition is Chrome-only (recent Safari also works) and needs an internet connection. The ⋮ menu has **Reset demo**.
 

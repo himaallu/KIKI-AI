@@ -5,6 +5,8 @@ import { Router } from 'express';
 import { users, messages, calls } from '../db.js';
 import * as brain from '../services/brain.js';
 import { applyTurnWords } from '../services/words.js';
+import { checkGuardrails, LINES as GUARD, HELPLINE } from '../services/guardrails.js';
+import { config } from '../config.js';
 import { PAIRS } from '../services/languages.js';
 import {
   detectPair, detectGoal, detectName, goalByKey, goalByLabel,
@@ -101,6 +103,17 @@ router.post('/', wrap(async (req, res) => {
     return res.json({ user: publicUser(user), messages: out });
   }
 
+  // Guardrails apply to voice notes too: crisis words at any time, blocked topics once onboarded.
+  const guard = checkGuardrails(spoken);
+  if (guard.type === 'crisis') {
+    out.push(kikiSays(user.id, GUARD.crisis, { special: 'crisis', helpline: HELPLINE }));
+    return res.json({ user: publicUser(user), messages: out, action: 'show_helpline', helpline: HELPLINE });
+  }
+  if (guard.type === 'blocked' && onboardingStep(user) === 'ready') {
+    out.push(kikiSays(user.id, GUARD.blocked, { special: 'blocked' }));
+    return res.json({ user: publicUser(user), messages: out });
+  }
+
   const step = onboardingStep(user);
   if (step !== 'ready') {
     const name = !user.name && detectName(spoken);
@@ -140,30 +153,87 @@ router.post('/', wrap(async (req, res) => {
   const offer = messages.pendingOffer(user.id);
   if (offer && (isYes(spoken) || isNo(spoken))) {
     resultAction = answerOffer(user, offer, isYes(spoken) ? 'yes' : 'not_now', out);
-  } else {
-    if (!isCallRequest(spoken)) out.push(kikiSays(user.id, say.letsCall(p)));
+  } else if (isCallRequest(spoken)) {
     out.push(offerCall(user.id, p));
+  } else {
+    // With an AI key Kiki answers the voice note; without one she suggests a call.
+    const ai = await brain.chatReply({ user });
+    if (ai) {
+      const w = applyTurnWords(user.id, user.target_lang, ai.target_words_user_used_correctly, ai.target_words_kiki_introduced);
+      out.push(kikiSays(user.id, ai.reply, { recasts: ai.recasts, unlocked: w.unlocked }));
+    } else {
+      out.push(kikiSays(user.id, say.letsCall(p)));
+      out.push(offerCall(user.id, p));
+    }
   }
   res.json({ user: publicUser(users.get(user.id)), messages: out, action: resultAction });
 }));
 
 // ---- One turn of a call ----
+// Fixed lines for noise / mishearing (plan §7.2 step 2).
+const NOISE = {
+  retry: 'Thoda shor hai, ek baar phir bolna?',
+  switch: 'Lagta hai jagah noisy hai. Chalo, voice note bhej do, main sun lungi.',
+};
+// Kiki messages that don't move the demo script forward.
+const SPECIAL = new Set(['noise', 'blocked', 'crisis', 'prompt']);
+
 async function callTurn(req, res, user) {
-  const { callId, text } = req.body || {};
+  const { callId, text, sttConfidence, noise, prompted } = req.body || {};
   const call = calls.get(Number(callId));
   if (!call || call.user_id !== user.id) return res.status(404).json({ error: 'call_not_found' });
   if (call.ended_at) return res.status(409).json({ error: 'call_ended' });
   const pair = publicUser(user).pair;
+  const dial = brain.callDial(call.id, user.dial);
+  const history = () => messages.listCall(call.id, 1000);
+  const say = (reply, meta = {}) =>
+    messages.add({ userId: user.id, callId: call.id, role: 'kiki', text: reply, kind: 'call', meta: { recasts: [], ...meta } });
+  const respond = (kiki, extra = {}) =>
+    res.json({ text: kiki.text, transcript, recasts: kiki.meta.recasts || [], kikiMessageId: kiki.id, action: null, unlocked: [], dial, suggestion: null, ...extra });
+
+  // After a crisis message the call stays paused: no further discussion, only the helpline.
+  if (history().some((m) => m.role === 'kiki' && m.meta?.special === 'crisis')) {
+    const kiki = say(GUARD.crisis, { special: 'crisis' });
+    return respond(kiki, { action: 'show_helpline', pause: true, helpline: HELPLINE });
+  }
+
+  // A silence prompt Kiki spoke on the call screen ("take your time", an easier question):
+  // save it first so the conversation history is complete.
+  if (typeof prompted === 'string' && prompted.trim()) say(prompted.trim().slice(0, 300), { special: 'prompt' });
 
   const transcript = String(text || '').trim().slice(0, 1000);
-  if (!transcript) return res.status(400).json({ error: 'empty_turn' }); // noise handling: Phase 6
+  const confidence = typeof sttConfidence === 'number' ? sttConfidence : null;
 
-  messages.add({ userId: user.id, callId: call.id, role: 'user', text: transcript, kind: 'call' });
+  // ---- 1. Noise / mishearing check ----
+  if (noise || transcript.length < 2 || (confidence !== null && confidence < config.behaviour.sttMinConfidence)) {
+    calls.addNoiseFailure(call.id);
+    const lastKiki = [...history()].reverse().find((m) => m.role === 'kiki');
+    const second = lastKiki?.meta?.special === 'noise';
+    const kiki = say(second ? NOISE.switch : NOISE.retry, { special: 'noise', heard: transcript || null, confidence });
+    return respond(kiki, { action: second ? 'switch_to_voice_note' : null, noise: true });
+  }
 
-  // LLM reply (or the next demo-script line when no key is set).
-  const out = await brain.reply({ user, pair, callId: call.id, dial: user.dial, kikiTurnsSoFar: calls.kikiTurns(call.id) });
+  messages.add({ userId: user.id, callId: call.id, role: 'user', text: transcript, kind: 'call', meta: { confidence } });
+
+  // ---- 2. Guardrails, before the LLM ----
+  const guard = checkGuardrails(transcript);
+  if (guard.type === 'crisis') {
+    const kiki = say(GUARD.crisis, { special: 'crisis' });
+    return respond(kiki, { action: 'show_helpline', pause: true, helpline: HELPLINE });
+  }
+  if (guard.type === 'blocked') {
+    const strikes = history().filter((m) => m.role === 'kiki' && m.meta?.special === 'blocked').length + 1;
+    const kiki = say(strikes >= 3 ? GUARD.blockedLast : GUARD.blocked, { special: 'blocked' });
+    return respond(kiki, { action: strikes >= 3 ? 'end_call' : null, strikes });
+  }
+
+  // ---- 3. LLM reply (or the next demo-script line when no key is set) ----
+  const scriptedSoFar = history().filter((m) => m.role === 'kiki' && !SPECIAL.has(m.meta?.special)).length;
+  const out = await brain.reply({ user, pair, callId: call.id, dial, kikiTurnsSoFar: scriptedSoFar });
   // Word map: introduced → "understands"; used correctly 3 times → "can say".
   const w = applyTurnWords(user.id, user.target_lang, out.target_words_user_used_correctly, out.target_words_kiki_introduced);
+  // Struggling → Kiki uses less of the new language for the rest of this call.
+  const nextDial = out.user_struggling ? brain.lowerCallDial(call.id, user.dial) : dial;
   const kiki = messages.add({
     userId: user.id, callId: call.id, role: 'kiki', text: out.reply, kind: 'call',
     meta: {
@@ -184,7 +254,8 @@ async function callTurn(req, res, user) {
     suggestion: brain.demoMode() ? out.suggest : null,
     llmError: out.llmError || null,
     unlocked: w.unlocked, // "New word unlocked: office" toast
-    dial: user.dial,
+    dial: nextDial,
+    struggling: out.user_struggling && nextDial < dial,
   });
 }
 

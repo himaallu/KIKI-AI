@@ -77,7 +77,46 @@ async function askLlm({ user, callId, dial, purpose, extraUserLine }) {
 
 export const demoMode = () => !config.llm.enabled;
 
+// ---- Per-call dial (plan §7.3): lowered by 10 for the rest of the call when the person is
+// struggling. Kept in memory only; the saved dial is untouched.
+const callDials = new Map(); // callId → dial for this call
+export function callDial(callId, base) {
+  return callDials.has(callId) ? callDials.get(callId) : base;
+}
+export function lowerCallDial(callId, base) {
+  const current = callDial(callId, base);
+  const lowered = Math.max(10, base - 10);
+  if (lowered < current) callDials.set(callId, lowered);
+  return callDial(callId, base);
+}
+export function forgetCall(callId) {
+  callDials.delete(callId);
+}
+
 // Kiki's first line when the call connects.
+// Reply to a WhatsApp-style voice note in the chat (after onboarding, with a key).
+export async function chatReply({ user }) {
+  if (demoMode()) return null;
+  const facts = memory.list(user.id);
+  const system =
+    buildKikiPrompt({ user, dial: user.dial, memoryFacts: facts, knownWords: words.known(user.id) }) +
+    '\n\nYou are replying to a voice note in a WhatsApp chat (not a call). Keep it to 1-2 short sentences. call_should_end is always false.';
+  const history = messages
+    .listChat(user.id)
+    .filter((m) => m.meta?.voice && m.kind === 'chat')
+    .slice(-12)
+    .map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
+  try {
+    const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, purpose: 'voice note reply', maxTokens: 300 });
+    const out = normalise(json, raw);
+    if (!out.reply) return null;
+    memory.add(user.id, out.new_memory_facts);
+    return out;
+  } catch (e) {
+    return e.rateLimited ? fallback(user, 'quota') : null;
+  }
+}
+
 export async function greeting({ user, pair, callId, dial }) {
   if (demoMode()) {
     // A returning caller hears a memory first ("So, did your boss calm down?"), then the script.

@@ -12,6 +12,21 @@ import { listenForTurn } from '../voice/turn.js';
 
 const LANG_LABEL = { 'hi-IN': 'हिंदी', 'en-IN': 'English', 'ta-IN': 'தமிழ்', 'kn-IN': 'ಕನ್ನಡ' };
 const TIME_UP_LINE = "Time's up for today! Kal phir baat karte hain. Bye!";
+const SILENCE_PROMPT_MS = 6000; // plan: no speech for 6 s → "take your time"; 12 s → easier question
+const FILLER_AFTER_MS = 2500; // Kiki says "Achha…" if the AI takes longer than this
+
+// Kiki's fixed lines on the call, in the mix each pair uses.
+const CALL_LINES = {
+  Hindi: { takeYourTime: 'Koi baat nahi, take your time.', fillers: ['Achha…', 'Hmm, achha…'] },
+  Tamil: { takeYourTime: 'Paravaillai, aaram se sollunga.', fillers: ['Seri…', 'Mm, seri…'] },
+  English: { takeYourTime: 'No rush, take your time. Aaram se.', fillers: ['Hmm, okay…', 'Achha, okay…'] },
+};
+const EASY_QUESTION = {
+  'hi-en': 'Did you have chai today?',
+  'ta-hi': 'Aaj chai piya? Haan ya na?',
+  'hi-kn': 'Coffee kudidra? Haudu or illa?',
+  'en-hi': 'Aaj chai pi? Did you have chai today?',
+};
 
 // Browser recognition can only listen for one language at a time. When English is part of
 // the pair, Indian-English recognition copes best with mixed speech; otherwise use the
@@ -109,6 +124,8 @@ export default function CallScreen({ user, onEnded }) {
     toastTimer.current = setTimeout(() => setUnlockToast(null), 3500);
   };
   const langs = listenLangs(user);
+  const lines = { ...(CALL_LINES[user.mother_tongue] || CALL_LINES.Hindi), easyQuestion: EASY_QUESTION[user.pair] || EASY_QUESTION['hi-en'] };
+  const [helpline, setHelpline] = useState(null);
   const [lang, setLang] = useState(langs[0]);
 
   const runToken = useRef(null); // only the current run of the call loop may act
@@ -201,6 +218,8 @@ export default function CallScreen({ user, onEnded }) {
       addCaption({ id: start.kiki.id, role: 'kiki', text: start.kiki.text, recasts: [] });
       await kikiSays(start.kiki);
 
+      let silenceStage = 0; // 0 → "take your time" at 6 s; 1 → easier question at 12 s; 2 → just wait
+      let pendingPrompts = []; // silence prompts Kiki said, saved with the next real turn
       while (live()) {
         if (timeUpRef.current) {
           await kikiSays({ id: 'timeup', text: TIME_UP_LINE });
@@ -225,7 +244,11 @@ export default function CallScreen({ user, onEnded }) {
           onInterim: setInterim,
         });
         listenerRef.current = listener;
+        // Silence handling: no sound at all for 6 s → a gentle prompt.
+        const silenceTimer =
+          silenceStage < 2 ? setTimeout(() => !listener.heard() && listener.abort('silence'), SILENCE_PROMPT_MS) : null;
         const turn = await listener.done;
+        clearTimeout(silenceTimer);
         listenerRef.current = null;
         setLevel(0);
         if (!live()) return;
@@ -234,27 +257,64 @@ export default function CallScreen({ user, onEnded }) {
           setPhase('error');
           return;
         }
-        if (turn.aborted || !turn.text) continue; // muted, language switched, or nothing heard: listen again
+        if (turn.abortReason === 'silence') {
+          const line = silenceStage === 0 ? lines.takeYourTime : lines.easyQuestion;
+          silenceStage += 1;
+          pendingPrompts.push(line);
+          addCaption({ id: `s-${Date.now()}`, role: 'kiki', text: line, recasts: [] });
+          await kikiSays({ id: `silence-${silenceStage}`, text: line });
+          continue;
+        }
+        if (turn.aborted) continue; // muted or language switched: listen again
+        if (!turn.text && !turn.noise) continue; // nothing heard at all
 
-        addCaption({ id: `u-${Date.now()}`, role: 'user', text: turn.text });
+        if (turn.text) addCaption({ id: `u-${Date.now()}`, role: 'user', text: turn.text });
         setInterim('');
         setPhase('thinking');
+        // If the AI is slow, Kiki fills the gap with a short "Achha…" instead of silence.
+        let filler = null;
+        const fillerTimer = setTimeout(() => {
+          const pick = lines.fillers[Math.floor(Math.random() * lines.fillers.length)];
+          filler = player.speak({ id: 'filler', text: pick });
+        }, FILLER_AFTER_MS);
         let res;
         try {
-          res = await api.callTurn(user.id, start.callId, { text: turn.text, sttConfidence: turn.confidence });
+          res = await api.callTurn(user.id, start.callId, {
+            text: turn.text,
+            sttConfidence: turn.confidence,
+            noise: turn.noise || undefined,
+            prompted: pendingPrompts.length ? pendingPrompts.join(' ') : undefined,
+          });
+          pendingPrompts = [];
+          silenceStage = 0;
         } catch (e) {
+          clearTimeout(fillerTimer);
           if (e.status === 409) return endRef.current('closed');
           addCaption({ id: `e-${Date.now()}`, role: 'system', text: 'Connection problem — say that again?' });
           continue;
         }
+        clearTimeout(fillerTimer);
+        if (filler) await filler; // let "Achha…" finish before the reply
         if (!live()) return;
         if (typeof res.dial === 'number') setDial(res.dial);
+        if (res.struggling) {
+          addCaption({ id: `d-${Date.now()}`, role: 'system', text: `Kiki will use a bit more ${user.mother_tongue} for the rest of this call.` });
+        }
         showUnlocked(res.unlocked);
         setSuggestion(res.suggestion || null);
         addCaption({ id: res.kikiMessageId, role: 'kiki', text: res.text, recasts: res.recasts });
         if (res.llmError === 'quota') addCaption({ id: `q-${Date.now()}`, role: 'system', text: 'The AI’s daily quota is used up, so Kiki is ending the call.' });
         else if (res.llmError === 'error') addCaption({ id: `q-${Date.now()}`, role: 'system', text: 'The AI didn’t answer in time; Kiki asked you to repeat.' });
         await kikiSays({ id: res.kikiMessageId, text: res.text });
+        if (!live()) return;
+
+        if (res.action === 'show_helpline') {
+          // Crisis: pause the call. No more listening; the helpline stays on screen.
+          setHelpline(res.helpline || { name: 'Tele-MANAS', number: '14416' });
+          setPhase('paused');
+          return;
+        }
+        if (res.action === 'switch_to_voice_note') return endRef.current('noise');
         if (res.action === 'end_call') return endRef.current('script');
       }
     };
@@ -316,6 +376,7 @@ export default function CallScreen({ user, onEnded }) {
       thinking: 'Thinking…',
       muted: 'Muted — tap the mic to talk',
       ending: 'Call ended',
+      paused: 'Call paused',
       error: 'Call failed',
     }[phase] || '';
 
@@ -374,6 +435,24 @@ export default function CallScreen({ user, onEnded }) {
           ))}
           {phase === 'listening' && interim && <p className="mb-2 text-right italic text-[#C8F7D8]/70">{interim}</p>}
           <div ref={captionsEnd} />
+        </div>
+      )}
+
+      {helpline && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-5 bg-[#0B3D36]/95 px-8 text-center" role="alertdialog" aria-label="Helpline">
+          <div className="text-lg font-semibold leading-snug">You don’t have to go through this alone.</div>
+          <div className="rounded-2xl bg-white px-6 py-5 text-wa-ink shadow-xl">
+            <div className="text-sm text-wa-muted">{helpline.name}</div>
+            <div className="text-4xl font-bold tracking-wide">{helpline.number}</div>
+            <div className="mt-1 text-sm">free, 24/7</div>
+          </div>
+          <a href={`tel:${helpline.number}`} className="w-full max-w-[260px] rounded-full bg-wa-green py-3 text-base font-semibold text-wa-header shadow">
+            📞 Call {helpline.number}
+          </a>
+          <p className="text-xs text-white/70">Kiki has paused this call.</p>
+          <button type="button" onClick={() => endCall('helpline')} className="rounded-full bg-white/15 px-5 py-2 text-sm">
+            End call
+          </button>
         </div>
       )}
 

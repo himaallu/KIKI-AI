@@ -238,3 +238,7 @@ export const recaps = {
     db.prepare('INSERT INTO recaps (call_id, phrases_json, created_at) VALUES (?, ?, ?)').run(callId, JSON.stringify(recap), now());
   },
 };
+
+Object.assign(calls, {
+  addNoiseFailure: (id) => db.prepare('UPDATE calls SET noise_failures = noise_failures + 1 WHERE id = ?').run(id),
+});

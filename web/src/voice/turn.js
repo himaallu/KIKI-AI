@@ -33,6 +33,8 @@ export function silenceNeeded(text, base) {
 export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, useStt = true, onLevel, onInterim }) {
   let finished = false;
   let aborted = false;
+  let abortReason = null;
+  let noise = false;
   let finalText = '';
   let interimText = '';
   let confidences = [];
@@ -120,6 +122,8 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
       durationMs: performance.now() - t0,
       heardSpeech: vad ? vad.heardSpeech : Boolean(text),
       aborted,
+      abortReason,
+      noise,
       error: sttError,
     });
   }
@@ -134,8 +138,13 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
     // unless it's been long enough that the "speech" is probably background noise).
     const sinceWords = now - lastResultAt;
     const sttQuiet = hasText && sinceWords >= need + 300 && (!vad?.speaking || sinceWords >= need + 2500);
+    // Sound but no words (noise, or speech recognition couldn't make it out).
+    const noiseOnly = useStt && vad && !hasText && vad.heardSpeech && vad.silentForMs >= silenceEndMs + 1000;
     const over = useStt ? (vadOver && hasText) || sttQuiet : vadOver;
-    if (over || now - t0 > MAX_TURN_MS) finish();
+    if (noiseOnly) {
+      noise = true;
+      finish();
+    } else if (over || now - t0 > MAX_TURN_MS) finish();
   }, 100);
 
   try {
@@ -150,8 +159,13 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
     finishNow() {
       if (currentText()) finish();
     },
-    abort() {
+    // Has the person made any sound or said any words yet? (for silence prompts)
+    heard() {
+      return Boolean(currentText()) || Boolean(vad?.heardSpeech);
+    },
+    abort(reason = null) {
       aborted = true;
+      abortReason = reason;
       finish();
     },
   };

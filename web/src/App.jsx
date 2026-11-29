@@ -4,6 +4,7 @@ import ChatScreen from './screens/ChatScreen.jsx';
 import CallScreen from './screens/CallScreen.jsx';
 import WordsScreen from './screens/WordsScreen.jsx';
 import RecapCard from './screens/RecapCard.jsx';
+import Toast from './components/Toast.jsx';
 import * as player from './voice/player.js';
 
 const USER_KEY = 'kiki_user_id';
@@ -34,6 +35,7 @@ export default function App() {
   const [usage, setUsage] = useState(null);
   const [wordsOpen, setWordsOpen] = useState(false);
   const [recapSheet, setRecapSheet] = useState(null);
+  const [appToast, setAppToast] = useState(null);
   const refreshUsage = useCallback(() => api.usage().then(setUsage).catch(() => {}), []);
 
   // Load status + the local user; keep retrying until the server is up.
@@ -150,7 +152,12 @@ export default function App() {
             if (res.messages?.length) setMessages((m) => [...m, ...res.messages]);
             setInCall(false);
             refreshUsage();
-            if (res.recap) setRecapSheet(res.recap);
+            if (res.recap && res.reason !== 'noise') setRecapSheet(res.recap);
+            if (res.reason === 'noise') {
+              // Kiki said "voice note bhej do": point at the mic in the chat.
+              setAppToast('Too noisy for a call? Hold the mic and send Kiki a voice note.');
+              setTimeout(() => setAppToast(null), 6000);
+            }
           }}
         />
       )}
@@ -171,6 +178,7 @@ export default function App() {
         </div>
       )}
       {wordsOpen && user && <WordsScreen user={user} onClose={() => setWordsOpen(false)} />}
+      {!inCall && <Toast message={appToast} />}
     </div>
   );
 }

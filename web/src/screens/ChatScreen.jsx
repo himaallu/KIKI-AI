@@ -7,6 +7,7 @@ import QuickReplies from '../components/QuickReplies.jsx';
 import Toast from '../components/Toast.jsx';
 import VoicePicker from '../components/VoicePicker.jsx';
 import UsageSheet from '../components/UsageSheet.jsx';
+import HelplineOverlay from '../components/HelplineOverlay.jsx';
 import { browserSttSupported } from '../voice/browserStt.js';
 import * as player from '../voice/player.js';
 
@@ -74,6 +75,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
   const [recording, setRecording] = useState(false);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [helpline, setHelpline] = useState(null);
   const [interim, setInterim] = useState('');
   const [micLang, setMicLang] = useState(() => store.get('kiki_mic_lang', null));
   const elapsed = useElapsed(recording);
@@ -180,6 +182,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
       const res = await onSend(body);
       playMessages(res.messages || []);
       if (res.action === 'start_call') onStartCall?.();
+      if (res.action === 'show_helpline') setHelpline(res.helpline || { name: 'Tele-MANAS', number: '14416' });
     } catch {
       showToast('Could not reach Kiki. Check the server and try again.');
     }
@@ -321,6 +324,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
 
       <VoicePicker open={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />
       <UsageSheet open={usageOpen} onClose={() => setUsageOpen(false)} />
+      <HelplineOverlay helpline={helpline} onClose={() => setHelpline(null)} />
       <Toast message={toast} />
     </div>
   );
