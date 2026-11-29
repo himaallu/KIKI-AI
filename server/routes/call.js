@@ -31,6 +31,9 @@ router.post('/start', (req, res) => {
     user: pu,
     dial: user.dial,
     kiki: { id: msg.id, text: msg.text, recasts: [] },
+    // Scripted call (no LLM yet): the screen shows what to say next.
+    demoMode: true,
+    suggestion: first.suggest,
     maxCallSeconds: config.behaviour.maxCallSeconds,
     silenceEndMs: config.behaviour.silenceEndMs,
   });

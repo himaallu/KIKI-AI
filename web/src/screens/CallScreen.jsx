@@ -98,6 +98,8 @@ export default function CallScreen({ user, onEnded }) {
   const [elapsed, setElapsed] = useState(0);
   const [dial, setDial] = useState(user.dial ?? 20);
   const [error, setError] = useState(null);
+  const [suggestion, setSuggestion] = useState(null);
+  const [demoMode, setDemoMode] = useState(false);
   const langs = listenLangs(user);
   const [lang, setLang] = useState(langs[0]);
 
@@ -186,6 +188,8 @@ export default function CallScreen({ user, onEnded }) {
       if (!live()) return;
       callRef.current = { ...start, startedAtMs: Date.now() };
       setDial(start.dial);
+      setDemoMode(Boolean(start.demoMode));
+      setSuggestion(start.suggestion || null);
       addCaption({ id: start.kiki.id, role: 'kiki', text: start.kiki.text, recasts: [] });
       await kikiSays(start.kiki);
 
@@ -237,6 +241,7 @@ export default function CallScreen({ user, onEnded }) {
         }
         if (!live()) return;
         if (typeof res.dial === 'number') setDial(res.dial);
+        setSuggestion(res.suggestion || null);
         addCaption({ id: res.kikiMessageId, role: 'kiki', text: res.text, recasts: res.recasts });
         await kikiSays({ id: res.kikiMessageId, text: res.text });
         if (res.action === 'end_call') return endRef.current('script');
@@ -325,7 +330,7 @@ export default function CallScreen({ user, onEnded }) {
       </div>
 
       {/* Middle: avatar with speaking/listening ring */}
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6">
+      <div className={`flex flex-1 flex-col items-center justify-center gap-4 px-6 ${captionsOn ? 'scale-[0.8]' : ''} transition-transform`}>
         <div className="relative flex items-center justify-center">
           {phase === 'kiki' && <span className="absolute h-36 w-36 animate-ping rounded-full bg-wa-green/25" />}
           <span
@@ -355,8 +360,25 @@ export default function CallScreen({ user, onEnded }) {
         </div>
       )}
 
+      {/* Demo mode: Kiki follows a script, so show what to say next */}
+      {demoMode && suggestion && phase === 'listening' && (
+        <div className="mx-4 mb-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm">
+          <div className="text-[11px] uppercase tracking-wide text-white/60">Demo script · try saying</div>
+          <div className="mt-0.5 font-medium">“{suggestion}”</div>
+        </div>
+      )}
+
       {/* Controls */}
       <div className="flex flex-col items-center gap-3 px-6 pb-8">
+        {phase === 'listening' && interim && (
+          <button
+            type="button"
+            onClick={() => listenerRef.current?.finishNow()}
+            className="rounded-full bg-wa-green px-5 py-2 text-sm font-semibold text-wa-header shadow active:scale-95"
+          >
+            Done talking ✓
+          </button>
+        )}
         <button
           type="button"
           onClick={switchLang}

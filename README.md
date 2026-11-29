@@ -14,7 +14,7 @@ There is no text box: **press and hold the mic button, speak, and let go** to se
 
 ### The call
 
-Say yes to *"Shall I call you now?"* (or tap 📞 in the header once onboarded). Kiki speaks first, then the mic opens by itself: just talk, and when you pause for `SILENCE_END_MS` (1.2 s) your turn ends and Kiki replies. The mic is never open while Kiki speaks. The screen shows the **language dial** (e.g. *20% English · 80% Hindi*), live captions with Kiki's gentle corrections underlined, mute, and end call. Without an LLM key, Kiki follows a scripted demo conversation for each language pair and ends the call after the closing line; calls also end automatically after `MAX_CALL_SECONDS`.
+Say yes to *"Shall I call you now?"* (or tap 📞 in the header once onboarded). Kiki speaks first, then the mic opens by itself: just talk, and when you pause for `SILENCE_END_MS` (1.5 s; longer if your sentence sounds unfinished, e.g. ends in *and*, *because*, *aur*) your turn ends and Kiki replies. You can also tap **Done talking**. The mic is never open while Kiki speaks. The screen shows the **language dial** (e.g. *20% English · 80% Hindi*), live captions with Kiki's gentle corrections underlined, mute, and end call. Without an LLM key, Kiki follows a scripted demo conversation for each language pair (she doesn't understand what you say; the screen shows a *try saying* hint for each turn) and ends the call after the closing line; calls also end automatically after `MAX_CALL_SECONDS`.
 
 **Use Google Chrome** for voice input when no Sarvam key is set: browser speech recognition is Chrome-only (recent Safari also works) and needs an internet connection. The ⋮ menu has **Reset demo**.
 
@@ -52,7 +52,7 @@ Copy `.env.example` to `.env` and fill in only what you have. Every variable is 
 | `LLM_TEMPERATURE` | `0.4` | LLM sampling temperature |
 | `SARVAM_API_KEY` | — | Sarvam speech-to-text and text-to-speech. Without it → browser speech |
 | `SARVAM_TTS_SPEAKER` | — | Sarvam voice name |
-| `SILENCE_END_MS` | `1200` | Silence that ends your turn in a call |
+| `SILENCE_END_MS` | `1500` | Silence that ends your turn in a call (extended automatically for unfinished sentences) |
 | `STT_MIN_CONFIDENCE` | `0.6` | Below this, Kiki asks you to repeat |
 | `MAX_CALL_SECONDS` | `600` | Calls end automatically after this |
 

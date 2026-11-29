@@ -65,7 +65,7 @@ export const config = {
   },
 
   behaviour: {
-    silenceEndMs: num('SILENCE_END_MS', 1200),
+    silenceEndMs: num('SILENCE_END_MS', 1500),
     sttMinConfidence: num('STT_MIN_CONFIDENCE', 0.6),
     maxCallSeconds: num('MAX_CALL_SECONDS', 600),
   },

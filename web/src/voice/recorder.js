@@ -54,6 +54,10 @@ export function createVad(mic, { silenceEndMs = 1200, onLevel } = {}) {
     get speaking() {
       return speaking;
     },
+    // How long it has been quiet since the person last spoke (0 while speaking / before speech).
+    get silentForMs() {
+      return heardSpeech && silentSince !== null ? performance.now() - silentSince : 0;
+    },
     // True once there has been speech and then silenceEndMs of quiet.
     get turnOver() {
       return heardSpeech && silentSince !== null && performance.now() - silentSince >= silenceEndMs;

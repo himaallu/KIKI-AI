@@ -155,6 +155,7 @@ function callTurn(req, res, user) {
     recasts: out.recasts,
     kikiMessageId: kiki.id,
     action: out.isLast ? 'end_call' : null, // the closing line ends the scripted call
+    suggestion: out.suggest,
     dial: user.dial,
   });
 }

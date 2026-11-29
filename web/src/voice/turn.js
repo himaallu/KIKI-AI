@@ -10,6 +10,25 @@ import { createVad, startRecording } from './recorder.js';
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 const MAX_TURN_MS = 30000;
 
+// Words that usually mean the sentence isn't finished yet ("Today I went to the…", "aur phir…").
+const CONTINUERS = new Set([
+  'and', 'but', 'so', 'or', 'because', 'cause', 'the', 'a', 'an', 'to', 'of', 'in', 'on', 'at', 'with', 'for', 'from',
+  'my', 'your', 'i', "i'm", 'is', 'was', 'are', 'were', 'am', 'have', 'had', 'will', 'then', 'that', 'which', 'when', 'like',
+  'um', 'umm', 'uh', 'uhh', 'hmm', 'er', 'erm', 'aur', 'ki', 'ke', 'ka', 'ko', 'mein', 'me', 'se', 'toh', 'to', 'par', 'pe',
+  'lekin', 'kyunki', 'jo', 'phir', 'matlab', 'woh', 'yeh', 'mera', 'meri', 'main',
+  'और', 'की', 'के', 'का', 'को', 'में', 'से', 'तो', 'पर', 'लेकिन', 'क्योंकि', 'जो', 'फिर', 'मतलब', 'मेरा', 'मेरी', 'मैं',
+]);
+
+// How much silence ends the turn, given what has been said so far. Learners pause to find
+// words, so short or unfinished-sounding sentences get extra time.
+export function silenceNeeded(text, base) {
+  const words = text.toLowerCase().replace(/[.,!?।]+$/u, '').split(/\s+/).filter(Boolean);
+  let ms = base;
+  if (words.length < 3) ms += 800;
+  if (words.length && CONTINUERS.has(words[words.length - 1])) ms += 1200;
+  return ms;
+}
+
 // useStt=false (Phase 4, Sarvam): no browser recognition; the VAD alone ends the turn.
 export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, useStt = true, onLevel, onInterim }) {
   let finished = false;
@@ -107,12 +126,14 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
 
   const check = setInterval(() => {
     const now = performance.now();
-    const hasText = Boolean(currentText());
-    const vadOver = Boolean(vad?.turnOver);
+    const text = currentText();
+    const hasText = Boolean(text);
+    const need = silenceNeeded(text, silenceEndMs);
+    const vadOver = Boolean(vad) && vad.silentForMs >= need;
     // Recognition has words and nothing new for a while (and the mic isn't hearing speech —
     // unless it's been long enough that the "speech" is probably background noise).
     const sinceWords = now - lastResultAt;
-    const sttQuiet = hasText && sinceWords >= silenceEndMs + 300 && (!vad?.speaking || sinceWords >= silenceEndMs + 2500);
+    const sttQuiet = hasText && sinceWords >= need + 300 && (!vad?.speaking || sinceWords >= need + 2500);
     const over = useStt ? (vadOver && hasText) || sttQuiet : vadOver;
     if (over || now - t0 > MAX_TURN_MS) finish();
   }, 100);
@@ -125,6 +146,10 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
 
   return {
     done,
+    // "Done talking": end the turn now and keep what was said.
+    finishNow() {
+      if (currentText()) finish();
+    },
     abort() {
       aborted = true;
       finish();
