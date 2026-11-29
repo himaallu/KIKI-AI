@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { users, messages } from '../db.js';
-import { GREETING } from '../services/onboarding.js';
+import { INTRO } from '../services/firstRun.js';
 import { publicUser } from '../services/userView.js';
 import { nextDayMessage } from '../services/brain.js';
 import { PAIRS } from '../services/languages.js';
@@ -10,10 +10,12 @@ import { DIAL_START } from '../services/dial.js';
 const router = Router();
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(id);
 
+// A new user: Kiki introduces herself in two short voice notes and asks their name.
 function createWithGreeting(id) {
-  const user = users.create(id);
-  messages.add({ userId: id, role: 'kiki', text: GREETING, meta: { voice: true } });
-  return user;
+  users.create(id);
+  users.update(id, { onboarding_step: 'name' });
+  for (const text of INTRO) messages.add({ userId: id, role: 'kiki', text, meta: { voice: true } });
+  return users.get(id);
 }
 
 function payload(id) {
@@ -47,7 +49,7 @@ router.post('/reset', (req, res) => {
 // POST /api/user/settings { id, pair?, callTime? } (Settings screen). Changing the language
 // being learned restarts the dial at 20%; "My words" then shows that language's words.
 router.post('/settings', (req, res) => {
-  const { id, pair, callTime } = req.body || {};
+  const { id, pair, callTime, name, goal } = req.body || {};
   const user = validId(id) ? users.get(id) : null;
   if (!user) return res.status(404).json({ error: 'user_not_found' });
   const fields = {};
@@ -62,21 +64,24 @@ router.post('/settings', (req, res) => {
     if (callTime !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(callTime)) return res.status(400).json({ error: 'bad_time' });
     fields.call_time = callTime || null;
   }
+  if (name !== undefined) fields.name = String(name).trim().slice(0, 30) || null;
+  if (goal !== undefined) fields.goal = String(goal).trim().slice(0, 120) || null;
   users.update(id, fields);
   res.json({ user: publicUser(users.get(id)) });
 });
 
-// POST /api/user/next-day { id } (dev button "Simulate next day"): a day separator, then
-// Kiki messages first, opening with something she remembers, and asks "Call karein?".
+// POST /api/user/next-day { id, scheduled? }: Kiki reaches out first, opening with something she
+// remembers, and asks "Call karein?" (the screen also rings). "Simulate next day" adds a day
+// separator; scheduled: true is the daily call time arriving while the app is open.
 router.post('/next-day', async (req, res, next) => {
   try {
-    const { id } = req.body || {};
+    const { id, scheduled } = req.body || {};
     const user = validId(id) ? users.get(id) : null;
     if (!user) return res.status(404).json({ error: 'user_not_found' });
     const pu = publicUser(user);
     if (!pu.pair) return res.status(409).json({ error: 'not_onboarded' });
     const out = [];
-    out.push(messages.add({ userId: id, role: 'kiki', text: 'Next day', kind: 'system', meta: { daySeparator: 'Next day' } }));
+    if (!scheduled) out.push(messages.add({ userId: id, role: 'kiki', text: 'Next day', kind: 'system', meta: { daySeparator: 'Next day' } }));
     const old = messages.pendingOffer(id);
     if (old) messages.setMeta(old.id, { answered: 'superseded' });
     const text = await nextDayMessage(user, pu.pair);

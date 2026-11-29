@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import * as player from '../voice/player.js';
 
-export default function VoicePicker({ open, onClose }) {
+export default function VoicePicker({ open, onClose, status }) {
   const [options, setOptions] = useState(() => player.listVoiceOptions());
   const [selected, setSelected] = useState(() => player.getPreferredVoice() || '');
 
@@ -16,13 +16,20 @@ export default function VoicePicker({ open, onClose }) {
 
   if (!open) return null;
 
+  const natural = player.naturalVoiceAvailable();
   const choose = (name) => {
     setSelected(name);
     player.setPreferredVoice(name || null);
-    player.preview(name || player.autoVoiceName());
+    player.preview(name === '' ? (natural ? player.NATURAL : player.autoVoiceName()) : name);
   };
 
   const autoName = player.autoVoiceName();
+  const naturalDetail =
+    status?.tts === 'sarvam'
+      ? `Sarvam AI · ${status.ttsVoice || 'Indian voice'} · online`
+      : status?.tts === 'gemini'
+        ? `Gemini · ${status.ttsVoice || 'warm voice'} · online`
+        : 'online';
   const autoLabel = options.find((o) => o.name === autoName)?.label || autoName || 'browser default';
 
   const Row = ({ name, label, detail, badge }) => {
@@ -83,7 +90,14 @@ export default function VoicePicker({ open, onClose }) {
           </button>
         </div>
         <div className="overflow-y-auto py-1" role="radiogroup">
-          <Row name="" label="Automatic" detail={`Best available: ${autoLabel}`} badge="Recommended" />
+          {natural ? (
+            <>
+              <Row name="" label="Kiki’s natural voice" detail={naturalDetail} badge="Recommended" />
+              <Row name="__auto_browser__" label="Browser voice (automatic)" detail={`Best available: ${autoLabel}`} />
+            </>
+          ) : (
+            <Row name="" label="Automatic" detail={`Best available: ${autoLabel}`} badge="Recommended" />
+          )}
           {options.map((o) => (
             <Row key={o.name} name={o.name} label={o.label} detail={o.detail} />
           ))}

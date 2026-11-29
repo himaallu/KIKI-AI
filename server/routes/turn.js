@@ -13,6 +13,7 @@ import {
   isYes, isNo, isCallRequest, say, NOT_HEARD, NOT_UNDERSTOOD,
 } from '../services/onboarding.js';
 import { onboardingStep, publicUser } from '../services/userView.js';
+import { extractName, estimateTargetShare, dialFromShare, parseCallTime, firstRunSay } from '../services/firstRun.js';
 
 const router = Router();
 // Express 4 doesn't catch errors from async handlers: pass them to the error middleware.
@@ -33,20 +34,41 @@ function setPair(user, pair) {
   return users.update(user.id, { mother_tongue: PAIRS[pair].mother, target_lang: PAIRS[pair].target });
 }
 
-// After language or goal changes: ask for what's missing, or confirm and offer the call.
+// First-time flow: name → language → goal → level check → daily call time → "Shall I call you now?"
+// After the language/goal answers, ask for what's still missing, or move on to the level check.
 function nextOnboardingReplies(user, out, goalPhrase = null) {
   const pair = publicUser(user).pair;
-  const step = onboardingStep(user);
-  if (step === 'language') {
+  if (!pair) {
+    users.update(user.id, { onboarding_step: 'language' });
     out.push(kikiSays(user.id, NOT_UNDERSTOOD, { chips: 'language' }));
-  } else if (step === 'goal') {
+  } else if (!user.goal) {
+    users.update(user.id, { onboarding_step: 'goal' });
     out.push(kikiSays(user.id, say.askGoal(pair)));
   } else {
-    users.update(user.id, { onboarded: 1 });
+    users.update(user.id, { onboarding_step: 'level' });
     const goal = goalByLabel(user.goal) || (goalPhrase ? { phrase: { hi: goalPhrase, ta: goalPhrase, en: goalPhrase.toLowerCase() } } : null);
-    out.push(kikiSays(user.id, say.confirm(pair, goal)));
-    out.push(offerCall(user.id, pair));
+    out.push(kikiSays(user.id, `${say.confirm(pair, goal)} ${firstRunSay.askLevel(pair)}`, { chips: 'level' }));
   }
+}
+
+// Level check answer (or "skip") → starting dial, then ask for the daily call time.
+async function finishLevel(user, spoken, out) {
+  const pair = publicUser(user).pair;
+  let dial = 20;
+  if (spoken !== null) {
+    const share = (await brain.assessLevel(spoken, user.target_lang)) ?? estimateTargetShare(spoken, user.target_lang);
+    dial = dialFromShare(share);
+  }
+  users.update(user.id, { dial, onboarding_step: 'calltime' });
+  out.push(kikiSays(user.id, `${firstRunSay.level(pair, dial)} ${firstRunSay.askTime(pair)}`, { chips: 'calltime' }));
+}
+
+// Daily call time (or skip) → onboarding done, offer the first call.
+function finishCallTime(user, time, out) {
+  const pair = publicUser(user).pair;
+  users.update(user.id, { call_time: time || user.call_time || null, onboarding_step: 'ready', onboarded: 1 });
+  out.push(kikiSays(user.id, time ? firstRunSay.timeSet(pair, time) : firstRunSay.timeSkip(pair)));
+  out.push(offerCall(user.id, pair));
 }
 
 function answerOffer(user, offer, answer, out) {
@@ -58,7 +80,7 @@ function answerOffer(user, offer, answer, out) {
 }
 
 router.post('/', wrap(async (req, res) => {
-  const { userId, mode = 'chat', text, sttLang, durationMs, pair, goal, action, messageId } = req.body || {};
+  const { userId, mode = 'chat', text, sttLang, durationMs, pair, goal, action, messageId, level, callTime } = req.body || {};
   let user = typeof userId === 'string' ? users.get(userId) : null;
   if (!user) return res.status(404).json({ error: 'user_not_found' });
   if (mode === 'call') return callTurn(req, res, user);
@@ -77,6 +99,20 @@ router.post('/', wrap(async (req, res) => {
     out.push(messages.add({ userId: user.id, role: 'user', text: answer === 'yes' ? 'Yes' : 'Not now', meta: { voice: false } }));
     resultAction = answerOffer(user, offer, answer, out);
     return res.json({ user: publicUser(users.get(user.id)), messages: out, action: resultAction });
+  }
+
+  // ---- Tapped "Skip" on the level check, or a call-time chip ----
+  if (level === 'skip' && onboardingStep(user) === 'level') {
+    out.push(messages.add({ userId: user.id, role: 'user', text: 'Skip', meta: { voice: false } }));
+    await finishLevel(user, null, out);
+    return res.json({ user: publicUser(users.get(user.id)), messages: out });
+  }
+  if (callTime !== undefined && onboardingStep(user) === 'calltime') {
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(callTime) ? callTime : null;
+    const label = { '08:00': 'Morning', '18:30': 'Evening', '21:00': 'Night' }[time] || (time ? time : 'Skip');
+    out.push(messages.add({ userId: user.id, role: 'user', text: label, meta: { voice: false } }));
+    finishCallTime(user, time, out);
+    return res.json({ user: publicUser(users.get(user.id)), messages: out });
   }
 
   // ---- Tapped a language-pair chip or (no-voice fallback) a goal chip ----
@@ -115,19 +151,31 @@ router.post('/', wrap(async (req, res) => {
   }
 
   const step = onboardingStep(user);
+  if (step === 'level') {
+    await finishLevel(user, spoken, out);
+    return res.json({ user: publicUser(users.get(user.id)), messages: out });
+  }
+  if (step === 'calltime') {
+    finishCallTime(user, parseCallTime(spoken).time, out);
+    return res.json({ user: publicUser(users.get(user.id)), messages: out });
+  }
   if (step !== 'ready') {
-    const name = !user.name && detectName(spoken);
-    if (name) user = users.update(user.id, { name });
+    // Name (asked first), and opportunistically from any later answer.
+    const localName = !user.name ? extractName(spoken) : null;
+    if (localName && (step === 'name' || /name|naam|नाम|peyar|hesaru/i.test(spoken))) user = users.update(user.id, { name: localName });
 
-    // With an AI key, the AI reads the answer first (it understands "sell to foreign customers"
+    // With an AI key, the AI reads longer answers first (it understands "sell to foreign customers"
     // isn't "moving abroad"); keyword detection fills any gaps and is all there is without a key.
+    const longAnswer = spoken.split(/\s+/).length >= 4;
+    const ai = step !== 'name' || longAnswer ? await brain.extractOnboarding(spoken) : null;
+    if (!user.name && ai?.name && (step === 'name' || longAnswer)) user = users.update(user.id, { name: ai.name });
+
     let goalPhrase = null;
-    const ai = await brain.extractOnboarding(spoken);
-    if (step === 'language') {
+    if (!publicUser(user).pair) {
       const p = ai?.pair || detectPair(spoken, sttLang);
       if (p) user = setPair(user, p);
     }
-    if (!user.goal) {
+    if (!user.goal && publicUser(user).pair) {
       if (ai?.goal) {
         user = users.update(user.id, { goal: ai.goal });
         goalPhrase = ai.goal;
@@ -136,12 +184,18 @@ router.post('/', wrap(async (req, res) => {
         if (g) user = users.update(user.id, { goal: g.label });
       }
     }
-    if (!user.name && ai?.name) user = users.update(user.id, { name: ai.name });
     if (step === 'goal' && !user.goal) {
       // We asked "why?" and got an answer we can't categorise: keep their own words.
       user = users.update(user.id, { goal: spoken.slice(0, 120) });
     }
-    nextOnboardingReplies(user, out, goalPhrase);
+
+    if (step === 'name' && !publicUser(user).pair) {
+      // Just the name (or nothing usable): greet them and ask the language question.
+      users.update(user.id, { onboarding_step: 'language' });
+      out.push(kikiSays(user.id, firstRunSay.afterName(user.name), { chips: 'language' }));
+    } else {
+      nextOnboardingReplies(user, out, goalPhrase);
+    }
     return res.json({ user: publicUser(users.get(user.id)), messages: out });
   }
 

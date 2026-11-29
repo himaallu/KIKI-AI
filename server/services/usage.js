@@ -74,7 +74,14 @@ export function usageSummary() {
         .prepare('SELECT day, SUM(requests) requests FROM llm_usage WHERE provider = ? GROUP BY day ORDER BY day DESC LIMIT 7')
         .all(provider)
     : [];
+  // Kiki's voice (TTS) requests, counted separately.
+  const ttsProvider = config.tts.provider;
+  const ttsModel = ttsProvider === 'sarvam' ? 'bulbul:v4-flash' : ttsProvider === 'gemini' ? config.tts.geminiModel : null;
+  const ttsToday = ttsModel
+    ? shape(db.prepare('SELECT * FROM llm_usage WHERE day = ? AND provider = ? AND model = ?').get(pacificDay(), ttsProvider, ttsModel))
+    : empty;
   return {
+    tts: ttsModel ? { provider: ttsProvider, model: ttsModel, today: ttsToday, perMinuteBudget: ttsProvider === 'gemini' ? config.tts.geminiRpm : null, paused: ttsToday.rateLimited > 0 } : null,
     enabled,
     provider: enabled ? provider : null,
     model: enabled ? model : null,

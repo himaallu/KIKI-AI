@@ -7,14 +7,24 @@ import { recordRequest, dailyLimitReached } from './usage.js';
 const TIMEOUT_MS = 15000;
 
 export class LlmError extends Error {
-  constructor(message, { status, rateLimited = false } = {}) {
+  constructor(message, { status, rateLimited = false, retryAfterMs = null } = {}) {
     super(message);
     this.status = status;
-    this.rateLimited = rateLimited;
+    this.retryAfterMs = retryAfterMs;
+    // Only a *daily* quota counts as "used up". Per-minute limits are waited out instead.
+    this.perMinute = rateLimited && /per ?minute|PerMinute|RPM/i.test(message);
+    this.rateLimited = rateLimited && !this.perMinute;
   }
 }
 
-async function post(url, headers, body) {
+// "Please retry in 2.63s" / RetryInfo "retryDelay": "2s" → milliseconds
+function retryDelayMs(data, text) {
+  const info = data?.error?.details?.find((d) => d.retryDelay)?.retryDelay;
+  const m = String(info || text || '').match(/retry in ([\d.]+)s|^([\d.]+)s$/i);
+  return m ? Math.ceil(Number(m[1] || m[2]) * 1000) : null;
+}
+
+export async function post(url, headers, body) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
@@ -33,7 +43,10 @@ async function post(url, headers, body) {
     }
     if (!res.ok) {
       const msg = data?.error?.message || text.slice(0, 300) || `HTTP ${res.status}`;
-      throw new LlmError(msg, { status: res.status, rateLimited: res.status === 429 });
+      // Google's generic "exceeded your quota" message hides which limit it was: the details say.
+      const detail = JSON.stringify(data?.error?.details || '');
+      const perMinute = /PerMinute|per minute/i.test(detail) ? ' (per minute)' : '';
+      throw new LlmError(msg + perMinute, { status: res.status, rateLimited: res.status === 429, retryAfterMs: res.status === 429 ? retryDelayMs(data, msg) : null });
     }
     return data;
   } catch (e) {
@@ -173,7 +186,12 @@ export async function generateJSON({ system, messages, schema, purpose, maxToken
       out = await call({ system, messages, schema, temperature, maxTokens });
     } catch (e) {
       const today = countRequest({ ok: false, rateLimited: e.rateLimited });
-      console.warn(`[llm] ${config.llm.provider} ${purpose} failed (${e.status || ''} ${e.message}) · ${today} requests today`);
+      console.warn(`[llm] ${config.llm.provider} ${purpose} failed (${e.status || ''} ${e.message.slice(0, 160)}) · ${today} requests today`);
+      // Per-minute limit with a short wait: wait it out and try once more.
+      if (e.perMinute && attempt === 1 && (e.retryAfterMs ?? 3000) <= 8000) {
+        await new Promise((r) => setTimeout(r, (e.retryAfterMs ?? 3000) + 200));
+        continue;
+      }
       throw e;
     }
     const today = countRequest({ ok: true, inputTokens: out.inputTokens, outputTokens: out.outputTokens });

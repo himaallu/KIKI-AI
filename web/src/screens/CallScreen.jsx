@@ -275,7 +275,7 @@ export default function CallScreen({ user, onEnded }) {
         let filler = null;
         const fillerTimer = setTimeout(() => {
           const pick = lines.fillers[Math.floor(Math.random() * lines.fillers.length)];
-          filler = player.speak({ id: 'filler', text: pick });
+          filler = player.speak({ id: 'filler', text: pick, optional: true }); // skipped if not instantly available
         }, FILLER_AFTER_MS);
         let res;
         try {

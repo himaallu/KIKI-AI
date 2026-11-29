@@ -64,8 +64,17 @@ function fallback(user, kind) {
 
 async function askLlm({ user, callId, dial, purpose, extraUserLine }) {
   const facts = memory.list(user.id);
+  const recent = messages.listCall(callId, 12);
+  // Corrections in every reply feel like a teacher: if the last one corrected, this one won't.
+  const lastKiki = [...recent].reverse().find((m) => m.role === 'kiki');
+  const justCorrected = lastKiki?.meta?.recasts?.length > 0;
   const system = buildKikiPrompt({ user, dial, memoryFacts: facts, knownWords: words.known(user.id) });
-  const history = messages.listCall(callId, 12).map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
+  const history = recent.map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
+  // The note goes on the newest message: models follow it far more reliably there than in the prompt.
+  const last = history[history.length - 1];
+  if (justCorrected && last?.role === 'user') {
+    last.text += '\n\n(Note for Kiki: you corrected them last time, so this reply must have NO correction and recasts: []. Just react and chat.)';
+  }
   if (extraUserLine) history.push({ role: 'user', text: extraUserLine(facts) });
   try {
     const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, purpose, maxTokens: 400 });
@@ -219,4 +228,28 @@ Respond ONLY with JSON: {"opener": "..."}`,
   }
   if (!opener) opener = facts.length ? demoOpener(user, pair) : null;
   return opener ? `${opener} ${ask}` : ask;
+}
+
+// Level check (first-time flow): what share of the answer was in the language being learned.
+// Returns 0…1, or null without a key / on failure (the caller then uses the keyword estimate).
+const LEVEL_SCHEMA = { type: 'object', properties: { share: { type: 'number' } }, required: ['share'] };
+export async function assessLevel(text, target) {
+  if (demoMode()) return null;
+  try {
+    const { json } = await generateJSON({
+      system: `A language learner was asked to talk about their day in ${target}, "as much as you can". The text below is
+their answer from speech recognition (may contain errors, may mix languages or scripts).
+Estimate what fraction of their words were ${target} (0 = none, 1 = all), counting ${target} words written in any script.
+Respond ONLY with JSON: {"share": 0.0}`,
+      messages: [{ role: 'user', text: String(text).slice(0, 600) }],
+      schema: LEVEL_SCHEMA,
+      purpose: 'level check',
+      maxTokens: 40,
+      temperature: 0,
+    });
+    const share = Number(json?.share);
+    return Number.isFinite(share) ? Math.max(0, Math.min(1, share)) : null;
+  } catch {
+    return null;
+  }
 }

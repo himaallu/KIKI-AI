@@ -306,9 +306,119 @@ function retry(item, attempt, candidates, utter) {
   setTimeout(() => speakItem(item, attempt + 1, candidates), 400);
 }
 
+// ---- Kiki's natural voice (Gemini / Sarvam TTS via the server) ----
+export const NATURAL = '__natural__';
+let naturalAvailable = false;
+let naturalNoticeShown = false;
+const audioEl = typeof Audio !== 'undefined' ? new Audio() : null;
+const audioCache = new Map(); // text → Promise<objectURL | null>
+
+// The server has a TTS provider (status.tts !== 'browser').
+export function setNaturalVoiceAvailable(on) {
+  naturalAvailable = Boolean(on && audioEl);
+}
+export const naturalVoiceAvailable = () => naturalAvailable;
+
+// Natural voice unless the person picked a specific browser voice.
+function useNatural(item) {
+  if (!naturalAvailable) return false;
+  const wanted = item?.voiceName ?? preferredName;
+  return !wanted || wanted === NATURAL;
+}
+
+// Phones only let audio play after a tap: unlock the shared audio element on the first one.
+if (audioEl && typeof document !== 'undefined') {
+  const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+  const unlock = () => {
+    audioEl.src = SILENT;
+    audioEl.play().catch(() => {});
+    document.removeEventListener('pointerdown', unlock, true);
+  };
+  document.addEventListener('pointerdown', unlock, true);
+}
+
+function fetchAudio(text, { cacheOnly = false } = {}) {
+  const key = `${cacheOnly ? 'c:' : ''}${text}`;
+  if (audioCache.has(key)) return audioCache.get(key);
+  const job = fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, cacheOnly }),
+  })
+    .then(async (res) => {
+      if (res.ok) return URL.createObjectURL(await res.blob());
+      if (res.status === 404 && !cacheOnly) {
+        const body = await res.json().catch(() => ({}));
+        if (body.error === 'tts_off') naturalAvailable = false; // e.g. daily quota reached on the server
+      }
+      if (res.status === 503 && !naturalNoticeShown) {
+        naturalNoticeShown = true;
+        errorListeners.forEach((fn) => fn({ reason: 'natural_busy' }));
+      }
+      return null;
+    })
+    .catch(() => null);
+  audioCache.set(key, job);
+  job.then((url) => {
+    if (!url) audioCache.delete(key); // try again next time
+    else if (audioCache.size > 60) audioCache.delete(audioCache.keys().next().value);
+  });
+  return job;
+}
+
+function playAudioItem(item, url) {
+  current = { ...item, audio: true, startedAt: 0, estMs: estimateMs(item.text) };
+  const mine = () => current?.id === item.id && current?.audio;
+  audioEl.onplaying = () => {
+    if (!mine()) return;
+    current.startedAt = performance.now();
+    emit();
+  };
+  audioEl.ontimeupdate = () => {
+    if (!mine() || !audioEl.duration) return;
+    progress = Math.min(0.99, audioEl.currentTime / audioEl.duration);
+    emit();
+  };
+  audioEl.onended = () => mine() && finish();
+  audioEl.onerror = () => {
+    if (!mine()) return;
+    log(`natural voice couldn't play note ${item.id}; using the browser voice`);
+    current = null;
+    speakItem(item, 0, voiceCandidates(item.text, null));
+  };
+  audioEl.src = url;
+  emit();
+  audioEl.play().catch((e) => {
+    if (!mine()) return;
+    log(`natural voice play() refused (${e.name}); using the browser voice`);
+    current = null;
+    if (e.name === 'NotAllowedError') return fail(item, 'blocked');
+    speakItem(item, 0, voiceCandidates(item.text, null));
+  });
+}
+
 let starting = false;
 function playNext() {
-  if (!synth || current || starting || !queue.length) return;
+  if (current || starting || !queue.length) return;
+  const item = queue[0];
+  if (useNatural(item)) {
+    starting = true;
+    fetchAudio(item.text, { cacheOnly: item.optional }).then((url) => {
+      starting = false;
+      if (queue[0] !== item || current) {
+        // Stopped, or replaced by newer notes while this one was downloading.
+        if (!current && queue.length) return playNext();
+        return settleIfIdle();
+      }
+      queue.shift();
+      if (url) return playAudioItem(item, url);
+      if (item.optional) return finish(); // e.g. an "Achha…" filler that isn't ready: just skip it
+      if (!synth) return finish();
+      speakItem(item, 0, voiceCandidates(item.text, null)); // natural voice busy: browser voice for this line
+    });
+    return;
+  }
+  if (!synth) return;
   if (!voices.length) loadVoices();
   // Always clear Chrome's shared queue first (a stuck note elsewhere would block ours),
   // then wait a moment: Chrome ignores speak() straight after cancel().
@@ -317,16 +427,18 @@ function playNext() {
   setTimeout(() => {
     starting = false;
     if (current || !queue.length) return settleIfIdle();
-    const item = queue.shift();
-    speakItem(item, 0, voiceCandidates(item.text, item.voiceName));
+    const next = queue.shift();
+    speakItem(next, 0, voiceCandidates(next.text, next.voiceName));
   }, 250);
 }
 
 // Play one or more voice notes in order (replaces anything already playing).
 export function play(items) {
-  if (!synth) return;
+  if (!synth && !naturalAvailable) return;
   stop();
   queue = (Array.isArray(items) ? items : [items]).filter((i) => i?.text);
+  // Fetch every natural-voice note at once so there's no gap between them.
+  queue.filter((i) => useNatural(i)).forEach((i) => fetchAudio(i.text, { cacheOnly: i.optional }));
   playNext();
 }
 
@@ -335,9 +447,13 @@ export function stop() {
   queue = [];
   clearTimers();
   let busy = false;
-  if (synth && (synth.speaking || synth.pending || current)) {
+  if (synth && (synth.speaking || synth.pending || (current && !current.audio))) {
     busy = true;
     synth.cancel();
+  }
+  if (audioEl && current?.audio) {
+    busy = true;
+    audioEl.pause();
   }
   if (current) {
     keepAlive.delete(current.utter);
@@ -353,7 +469,7 @@ export function stop() {
 // Used by the call screen to know when to open the mic.
 export function speak(items) {
   return new Promise((resolve) => {
-    if (!synth) return resolve();
+    if (!synth && !naturalAvailable) return resolve();
     play(items);
     drainWaiters.push(resolve);
     settleIfIdle();
@@ -362,5 +478,5 @@ export function speak(items) {
 
 // Play a short sample with one specific voice (used by the voice picker).
 export function preview(name, text = "Hi! I'm Kiki. Chalo, aaj thodi baat karte hain?") {
-  play({ id: 'preview', text, voiceName: name });
+  play({ id: 'preview', text, voiceName: name || NATURAL });
 }

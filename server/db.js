@@ -81,6 +81,8 @@ export function dbHealthy() {
 }
 
 // ---- Migrations for databases created by earlier versions ----
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userCols.includes('onboarding_step')) db.exec('ALTER TABLE users ADD COLUMN onboarding_step TEXT'); // name → language → goal → level → calltime → ready
 const messageCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
 if (!messageCols.includes('meta')) db.exec('ALTER TABLE messages ADD COLUMN meta TEXT'); // JSON: voice note, buttons…
 
@@ -105,7 +107,7 @@ export const users = {
     return users.get(id);
   },
   update: (id, fields) => {
-    const allowed = ['name', 'mother_tongue', 'target_lang', 'goal', 'call_time', 'dial', 'onboarded'];
+    const allowed = ['name', 'mother_tongue', 'target_lang', 'goal', 'call_time', 'dial', 'onboarded', 'onboarding_step'];
     const keys = Object.keys(fields).filter((k) => allowed.includes(k));
     if (keys.length) {
       db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({

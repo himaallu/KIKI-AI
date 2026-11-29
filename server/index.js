@@ -9,6 +9,7 @@ import turnRouter from './routes/turn.js';
 import callRouter from './routes/call.js';
 import usageRouter from './routes/usage.js';
 import wordsRouter from './routes/words.js';
+import ttsRouter from './routes/tts.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -21,6 +22,7 @@ app.use('/api/turn', turnRouter);
 app.use('/api/call', callRouter);
 app.use('/api/usage', usageRouter);
 app.use('/api/words', wordsRouter);
+app.use('/api/tts', ttsRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
 
 // ---- Frontend (built by Vite into web/dist) ----
@@ -47,5 +49,5 @@ app.listen(config.port, () => {
   console.log(`KIKI listening on http://localhost:${config.port}`);
   console.log(`  db:  ${dbPath}`);
   console.log(`  llm: ${s.llm === 'not_set' ? 'LLM key not set → demo mode' : `${s.llm} (${s.llmModel})${config.llm.dailyLimit ? `, daily limit ${config.llm.dailyLimit}` : ''}`}`);
-  console.log(`  voice: browser${s.sarvamKeySet ? ' (SARVAM_API_KEY is set, but Sarvam voice is not built yet)' : ' (SARVAM_API_KEY key not set)'}`);
+  console.log(`  voice: ${s.tts === 'browser' ? 'browser (no TTS key set)' : `${s.tts} TTS (${s.ttsVoice})${s.tts === 'gemini' ? `, ${config.tts.geminiRpm}/min budget` : ''}`}; speech recognition: browser`);
 });

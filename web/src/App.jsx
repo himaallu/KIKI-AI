@@ -6,6 +6,7 @@ import WordsScreen from './screens/WordsScreen.jsx';
 import SettingsScreen from './screens/SettingsScreen.jsx';
 import RecapCard from './screens/RecapCard.jsx';
 import Toast from './components/Toast.jsx';
+import IncomingCall from './screens/IncomingCall.jsx';
 import * as player from './voice/player.js';
 
 const USER_KEY = 'kiki_user_id';
@@ -39,6 +40,11 @@ export default function App() {
   const [voicePickerRequest, setVoicePickerRequest] = useState(0);
   const [recapSheet, setRecapSheet] = useState(null);
   const [appToast, setAppToast] = useState(null);
+  const [incoming, setIncoming] = useState(null); // { offerId, preview } while Kiki is ringing
+  const flash = useCallback((msg, ms = 4000) => {
+    setAppToast(msg);
+    setTimeout(() => setAppToast(null), ms);
+  }, []);
   const refreshUsage = useCallback(() => api.usage().then(setUsage).catch(() => {}), []);
 
   // Load status + the local user; keep retrying until the server is up.
@@ -51,6 +57,7 @@ export default function App() {
         if (cancelled) return;
         setStatus(s);
         setStatusError(false);
+        player.setNaturalVoiceAvailable(s.tts && s.tts !== 'browser');
         refreshUsage();
         setUser(u.user);
         setMessages(u.messages);
@@ -104,6 +111,78 @@ export default function App() {
     [user, refreshUsage],
   );
 
+  // Kiki reaches out first ("Simulate next day", or the daily call time arriving): her message
+  // goes in the chat and the screen rings.
+  const kikiReachesOut = useCallback(
+    async (scheduled) => {
+      const res = await api.nextDay(user.id, scheduled);
+      setMessages((m) => {
+        // The new offer replaces any older open one.
+        const updated = m.map((x) => (x.meta?.offer === 'call' && !x.meta.answered ? { ...x, meta: { ...x.meta, answered: 'superseded' } } : x));
+        return [...updated, ...res.messages];
+      });
+      refreshUsage();
+      const offer = res.messages.find((x) => x.meta?.offer === 'call');
+      if (offer) {
+        player.stop();
+        setIncoming({ offerId: offer.id, preview: offer.text });
+      }
+      return { ...res, ringing: Boolean(offer) };
+    },
+    [user, refreshUsage],
+  );
+
+  // The daily call time (Settings / first-time flow): ring once a day while the app is open.
+  useEffect(() => {
+    if (!user?.call_time || user.step !== 'ready') return undefined;
+    const check = () => {
+      if (inCall || incoming || document.hidden) return;
+      const now = new Date();
+      const today = now.toDateString();
+      const [h, m] = user.call_time.split(':').map(Number);
+      const minutesLate = now.getHours() * 60 + now.getMinutes() - (h * 60 + m);
+      let last = null;
+      try {
+        last = localStorage.getItem(`kiki_last_ring_${user.id}`);
+      } catch {
+        /* ignore */
+      }
+      if (minutesLate >= 0 && minutesLate <= 2 && last !== today) {
+        try {
+          localStorage.setItem(`kiki_last_ring_${user.id}`, today);
+        } catch {
+          /* ignore */
+        }
+        kikiReachesOut(true).catch(() => {});
+      }
+    };
+    check();
+    const t = setInterval(check, 20000);
+    return () => clearInterval(t);
+  }, [user, inCall, incoming, kikiReachesOut]);
+
+  const answerIncoming = useCallback(
+    async (accept) => {
+      const call = incoming;
+      setIncoming(null);
+      if (!call) return;
+      try {
+        const res = await send({ action: accept ? 'call_yes' : 'call_not_now', messageId: call.offerId });
+        if (res.action === 'start_call') {
+          player.stop();
+          setRecapSheet(null);
+          setInCall(true);
+        } else {
+          const notes = (res.messages || []).filter((x) => x.role === 'kiki' && x.meta?.voice);
+          if (notes.length) player.play(notes.map((x) => ({ id: x.id, text: x.text })));
+        }
+      } catch {
+        flash('Couldn’t reach Kiki. Check the server and try again.');
+      }
+    },
+    [incoming, send, flash],
+  );
+
   const reset = useCallback(async () => {
     if (!user || !window.confirm('Reset the demo? This clears the chat and starts onboarding again.')) return;
     player.stop();
@@ -138,16 +217,7 @@ export default function App() {
         onOpenWords={() => setWordsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         voicePickerRequest={voicePickerRequest}
-        onNextDay={async () => {
-          const res = await api.nextDay(user.id);
-          setMessages((m) => {
-            // The new offer replaces any older open one.
-            const updated = m.map((x) => (x.meta?.offer === 'call' && !x.meta.answered ? { ...x, meta: { ...x.meta, answered: 'superseded' } } : x));
-            return [...updated, ...res.messages];
-          });
-          refreshUsage();
-          return res;
-        }}
+        onNextDay={() => kikiReachesOut(false)}
       />
       {inCall && user && (
         <CallScreen
@@ -193,6 +263,17 @@ export default function App() {
             setVoicePickerRequest((n) => n + 1);
           }}
           onReset={reset}
+        />
+      )}
+      {incoming && !inCall && (
+        <IncomingCall
+          preview={incoming.preview}
+          onAccept={() => answerIncoming(true)}
+          onDecline={() => answerIncoming(false)}
+          onMissed={() => {
+            setIncoming(null);
+            flash('Missed call from Kiki. You can still say yes in the chat.');
+          }}
         />
       )}
       {!inCall && <Toast message={appToast} />}

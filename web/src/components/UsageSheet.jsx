@@ -85,6 +85,16 @@ export default function UsageSheet({ open, onClose }) {
                 </dd>
                 <dt className="text-wa-muted">All-time requests</dt>
                 <dd className="text-right tabular-nums">{fmt(u.allTime.requests)}</dd>
+                {u.tts && (
+                  <>
+                    <dt className="text-wa-muted">Kiki’s voice today</dt>
+                    <dd className="text-right tabular-nums">
+                      {fmt(u.tts.today.requests)} ({u.tts.provider}
+                      {u.tts.perMinuteBudget ? `, max ${u.tts.perMinuteBudget}/min` : ''})
+                      {u.tts.paused && <span className="block text-red-700">Daily voice limit reached: browser voice until the reset</span>}
+                    </dd>
+                  </>
+                )}
                 <dt className="text-wa-muted">Daily count resets</dt>
                 <dd className="text-right">{resets} (midnight Pacific)</dd>
               </dl>

@@ -25,6 +25,13 @@ const PAIR_CHIPS = [
   { value: 'en-hi', label: 'English → Hindi' },
 ];
 
+const TIME_CHIPS = [
+  { value: '08:00', label: 'Morning' },
+  { value: '18:30', label: 'Evening' },
+  { value: '21:00', label: 'Night' },
+  { value: 'skip', label: 'Skip' },
+];
+
 const GOAL_CHIPS = [
   { value: 'interview', label: 'Job interview' },
   { value: 'work', label: 'Work' },
@@ -117,7 +124,12 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
   // Mic language: what the user picked; otherwise Indian English when English is part of their
   // pair (it keeps English speech in English letters and copes with Hinglish), else their mother
   // tongue; Hindi before onboarding.
-  const defaultLang = user?.motherCode === 'en-IN' || user?.targetCode === 'en-IN' ? 'en-IN' : user?.motherCode || 'hi-IN';
+  const defaultLang =
+    user?.step === 'level' && user?.targetCode
+      ? user.targetCode // the level check is spoken in the language being learned
+      : user?.motherCode === 'en-IN' || user?.targetCode === 'en-IN'
+        ? 'en-IN'
+        : user?.motherCode || 'hi-IN';
   const lang = micLang || defaultLang;
   const langInfo = MIC_LANGS.find((l) => l.code === lang) || MIC_LANGS[0];
   const cycleLang = () => {
@@ -175,7 +187,9 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
         showToast(
           reason === 'blocked'
             ? 'Your browser blocked Kiki’s voice. Tap ▶ on the voice note to play it.'
-            : reason === 'engine_stuck'
+            : reason === 'natural_busy'
+              ? 'Kiki’s natural voice is busy (Gemini’s free tier allows 3 lines a minute), so some lines use the browser voice.'
+              : reason === 'engine_stuck'
               ? 'Chrome’s speech engine is stuck. Quit Chrome completely (Cmd+Q on Mac), reopen it and try again.'
               : 'Couldn’t play Kiki’s voice note. Tap ▶ to try again, or read the text.',
         ),
@@ -206,15 +220,21 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
       ? { label: 'Or tap your language pair:', options: PAIR_CHIPS, pick: (v) => send({ pair: v }) }
       : step === 'goal' && !browserSttSupported
         ? { label: 'Why do you want to learn?', options: GOAL_CHIPS, pick: (v) => send({ goal: v }) }
-        : null;
+        : step === 'level'
+          ? { label: 'Not now?', options: [{ value: 'skip', label: 'Skip this' }], pick: () => send({ level: 'skip' }) }
+          : step === 'calltime'
+            ? { label: 'Or tap a time:', options: TIME_CHIPS, pick: (v) => send({ callTime: v }) }
+            : null;
 
   const hint = !browserSttSupported
     ? 'Voice needs Google Chrome'
-    : step === 'language'
-      ? 'Hold the mic: which language, and why?'
-      : step === 'goal'
-        ? 'Hold the mic: why do you want to learn?'
-        : 'Hold the mic to send a voice note';
+    : {
+        name: 'Hold the mic and say your name',
+        language: 'Hold the mic: which language, and why?',
+        goal: 'Hold the mic: why do you want to learn?',
+        level: `Hold the mic: talk about your day in ${user?.target_lang || 'it'}`,
+        calltime: 'Hold the mic: when should Kiki call?',
+      }[step] || 'Hold the mic to send a voice note';
 
   const seconds = Math.floor(elapsed / 1000);
 
@@ -237,7 +257,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
                   onClick: async () => {
                     try {
                       const res = await onNextDay();
-                      playMessages(res.messages || []);
+                      if (!res.ringing) playMessages(res.messages || []); // while ringing, the call screen speaks instead
                     } catch {
                       showToast('Couldn’t reach Kiki. Check the server and try again.');
                     }
@@ -330,7 +350,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
         />
       </footer>
 
-      <VoicePicker open={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />
+      <VoicePicker open={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} status={status} />
       <UsageSheet open={usageOpen} onClose={() => setUsageOpen(false)} />
       <HelplineOverlay helpline={helpline} onClose={() => setHelpline(null)} />
       <Toast message={toast} />

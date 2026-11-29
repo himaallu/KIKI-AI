@@ -1,7 +1,11 @@
 // Shapes a users row for the frontend, adding the onboarding step and speech codes.
 import { langCode, pairKey } from './languages.js';
 
+// First-time flow: name → language → goal → level → calltime → ready.
+// (Users from before this flow existed have no onboarding_step: derive it as before.)
 export function onboardingStep(user) {
+  if (user.onboarded) return 'ready';
+  if (user.onboarding_step) return user.onboarding_step;
   if (!user.target_lang) return 'language';
   if (!user.goal) return 'goal';
   return 'ready';

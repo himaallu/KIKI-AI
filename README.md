@@ -14,15 +14,17 @@ The real product lives on WhatsApp. This prototype is a mobile web app styled li
 
 | Onboarding by voice | Live call with gentle corrections | Recap after the call |
 | --- | --- | --- |
-| ![Chat: Kiki's voice-note greeting, the user's voice note "Mujhe English bolna seekhna hai, interview ke liye", Kiki's reply and the "Shall I call you now?" offer with Yes / Not now](docs/screenshots/1-chat-onboarding.png) | ![Call screen: timer, language dial "20% English · 80% Hindi", captions where Kiki's natural version "you went to the office and your boss was angry" is underlined](docs/screenshots/2-call-recast.png) | ![Recap card: "Today you said: I went to the office and my boss was angry", new words, and "Next call: 30% English, up from 20%"](docs/screenshots/3-recap.png) |
+| ![Chat: Kiki asks for a quick level check, the user skips, Kiki sets "20% English" and asks when to call; the user picks Evening; Kiki confirms "Roz shaam 6:30 baje call karungi" and offers "Shall I call you now?" with Yes / Not now](docs/screenshots/1-chat-onboarding.png) | ![Call screen: timer, language dial "20% English · 80% Hindi", captions where Kiki's natural version "you went to the office and your boss was angry" is underlined](docs/screenshots/2-call-recast.png) | ![Recap card: "Today you said: I went to the office and my boss was angry", new words, and "Next call: 30% English, up from 20%"](docs/screenshots/3-recap.png) |
 | **My words** | **Next day: Kiki remembers** | **Safety: helpline** |
 | ![My words: two columns, Understands (13) and Can say, with progress dots](docs/screenshots/4-my-words.png) | ![After a "Next day" divider, Kiki's voice note "So, interview kaisa gaya? Call karein?" with Yes / Not now](docs/screenshots/5-next-day.png) | ![Helpline screen: "You don't have to go through this alone", Tele-MANAS 14416, free 24/7, Call button; Kiki has paused the call](docs/screenshots/6-helpline.png) |
+| **Kiki calls you** | | |
+| ![Incoming call screen: "Kiki — Incoming voice call…", her opening line, Decline and Accept buttons](docs/screenshots/7-incoming-call.png) | | |
 
 ## The core flow
 
-1. Open the app: a WhatsApp-style chat with Kiki. Her first voice note asks which language you want to speak, and why.
-2. **Answer by voice.** Hold the mic, speak, let go. Kiki works out your language pair and goal (quick-reply buttons are a backup).
-3. Kiki asks *"Shall I call you now? Bas 5 minute."* The call starts only when you say **Yes**.
+1. Open the app: a WhatsApp-style chat. Kiki introduces herself in two short voice notes (*"No scores, no judging, bas baatein!"*) and asks your name.
+2. **Answer by voice.** Hold the mic, speak, let go. Kiki asks which language you want to speak and why, then does a **quick level check** (*"tell me about your day in English, as much as you can"*): how much of the new language you use sets the starting dial (10–40%). Then she asks **when to call you every day**. Quick-reply buttons are a backup for each step.
+3. Kiki asks *"Shall I call you now? Bas 5 minute."* The call starts only when you say **Yes**. Later she **calls you**: an incoming-call screen rings at your daily time (while the app is open) and on "Simulate next day".
 4. **Live voice call.** Kiki speaks first, then just talk; when you pause, she replies. She mixes your mother tongue with the new language and recasts mistakes: *"Today I go to office and boss was angry"* → *"Oh no, **you went to the office and your boss was angry**? Kyun, kya hua?"*
 5. **After the call:** a recap card (what you said, new words), your **My words** list, and the **language dial** moving up (20% → 30% English) when you used enough words.
 6. **Guardrails:** blocked topics are redirected, and any mention of self-harm shows the **Tele-MANAS 14416** helpline.
@@ -61,7 +63,18 @@ cd web && npm install && npm run dev         # UI on http://localhost:5173 (prox
 4. Optional but recommended: set `LLM_DAILY_LIMIT` to your requests-per-day limit from AI Studio → Rate limits.
 5. Restart: `docker compose up --build`.
 
-With a key, Kiki replies to what you actually said, recasts your mistakes, remembers facts across calls ("So, did your boss calm down?"), answers voice notes in the chat, and lowers the dial for the rest of a call if you're struggling. `.env` is in `.gitignore`: **never commit real keys**.
+With a key, Kiki replies to what you actually said, recasts your mistakes, remembers facts across calls ("So, did your boss calm down?"), answers voice notes in the chat, and lowers the dial for the rest of a call if you're struggling. She has a personality of her own (24, from Pune, loves cutting chai and cricket, terrible cook, lazy cat called Biscuit): she shares little things from her day, reacts with feeling first, corrects at most one thing per reply and never two replies in a row, and says honestly that she's an AI friend if you ask. `.env` is in `.gitignore`: **never commit real keys**.
+
+## Kiki's natural voice (optional)
+
+Without a voice key, Kiki speaks with the browser's built-in voice. For a natural Indian voice:
+
+| Option | How | Cost / limits |
+| --- | --- | --- |
+| **Sarvam Bulbul** (recommended) | Set `SARVAM_API_KEY` (from [sarvam.ai](https://www.sarvam.ai)). Voice: `simran_enhi_companion` (change with `SARVAM_TTS_SPEAKER`) | Free credits on sign-up, then about ₹20 per 10,000 characters (≈ ₹15–20 for a full demo day). Built for real-time Indian voices |
+| **Gemini TTS** | `TTS_PROVIDER=gemini` (uses `GEMINI_API_KEY`) | The free tier allows only **10 voice lines a day and 3 a minute**, so turn on billing for the key's project and raise `GEMINI_TTS_RPM`. Paid: a fraction of a paisa per line |
+
+Every line is cached on disk, so repeated lines (greetings, fillers, guardrail replies) cost nothing. If the voice provider is busy or out of quota, that line uses the browser voice and Kiki carries on. **⋮ → Kiki's voice** lets you pick the natural voice or a browser voice; **⋮ → Gemini usage** counts voice requests separately.
 
 **⋮ → Gemini usage** shows how many AI requests Kiki has sent today and in total, tokens, failures, and how many are left. Google's API doesn't report remaining quota, so *left* = `LLM_DAILY_LIMIT` − Kiki's own count (requests made with the same key elsewhere aren't included), and the count resets at midnight Pacific like Google's quotas. When the count reaches `LLM_DAILY_LIMIT`, Kiki switches to the demo script until the reset, which protects your key on a public live link. The server logs every request:
 `[llm] gemini gemini-3.5-flash-lite · call reply · 886 ms · 769 in / 199 out · 2/500 requests today`
@@ -79,8 +92,11 @@ Every variable is optional. Placeholder values copied unchanged from `.env.examp
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | — | LLM key. Without one: scripted demo mode |
 | `LLM_TEMPERATURE` | `0.4` | LLM sampling temperature |
 | `LLM_DAILY_LIMIT` | — | Your plan's requests/day. Shows *left today*; at the limit Kiki uses the demo script until the reset |
-| `SARVAM_API_KEY` | — | Reserved for Sarvam speech (not built yet in this prototype: the browser's speech is used) |
-| `SARVAM_TTS_SPEAKER` | — | Reserved: Sarvam voice name |
+| `SARVAM_API_KEY` | — | Sarvam Bulbul: Kiki's natural Indian voice |
+| `SARVAM_TTS_SPEAKER` | `simran_enhi_companion` | Sarvam voice (a `bulbul:v4-flash` persona) |
+| `TTS_PROVIDER` | Sarvam if its key is set, else browser | `sarvam`, `gemini` or `browser` |
+| `GEMINI_TTS_MODEL` / `GEMINI_TTS_VOICE` | `gemini-3.8-flash-lite-tts` / `Sulafat` | Gemini voice settings (with `TTS_PROVIDER=gemini`) |
+| `GEMINI_TTS_RPM` | `3` | Gemini voice requests per minute (the free tier's limit; raise it with billing on) |
 | `SILENCE_END_MS` | `1500` | Silence that ends your turn on a call (longer automatically for unfinished sentences) |
 | `STT_MIN_CONFIDENCE` | `0.6` | Below this recognition confidence Kiki asks you to repeat ("Thoda shor hai…") |
 | `MAX_CALL_SECONDS` | `600` | Calls end automatically after this |
@@ -94,7 +110,8 @@ Every variable is optional. Placeholder values copied unchanged from `.env.examp
 | Voice notes after onboarding | Kiki offers a call | Kiki answers them |
 | Words, recap, language dial | ✅ (seeded by the script) | ✅ (from the LLM's word lists) |
 | Guardrails, helpline, noise and silence handling | ✅ | ✅, plus the LLM flags self-harm risk the keywords miss |
-| Speech-to-text / text-to-speech | Browser (Chrome) | Browser (Chrome); Sarvam not built yet |
+| Speech-to-text | Browser (Chrome) | Browser (Chrome) |
+| Kiki's voice | Browser voice | Natural voice with `SARVAM_API_KEY` (or Gemini TTS with billing) |
 
 `GET /api/status` reports which features are on, without ever exposing key values.
 
@@ -133,7 +150,8 @@ Every variable is optional. Placeholder values copied unchanged from `.env.examp
 | --- | --- |
 | `GET /api/status` | Which features are on (`llm`, `stt`, `tts`, `demoMode`…) |
 | `POST /api/user` · `GET /api/user/:id` | Get or create the local user (id kept in `localStorage`) with the chat history |
-| `POST /api/user/reset` · `/settings` · `/next-day` | Reset demo · change language pair / call time · "Simulate next day" |
+| `POST /api/user/reset` · `/settings` · `/next-day` | Reset demo · change name, goal, language pair, call time · Kiki reaches out ("Simulate next day" / daily call time) |
+| `POST /api/tts` | Kiki's natural voice for a line (WAV), cached; `404 tts_off` when no voice key is set |
 | `POST /api/turn` | One turn: `mode: "chat"` (onboarding, voice notes, call offer) or `mode: "call"` |
 | `POST /api/call/start` · `/end` | Start a call (Kiki's first line) · end it (recap, dial) |
 | `GET /api/words?userId=` | My words: *understands* and *can say* lists |
@@ -145,11 +163,11 @@ Every variable is optional. Placeholder values copied unchanged from `.env.examp
 docker-compose.yml  Dockerfile  .env.example  render.yaml
 server/  index.js  config.js  db.js
          routes/    status, user, turn, call, words, usage
-         services/  llm, brain, demoScript, guardrails, onboarding, words, dial, recap, usage, languages
+         services/  llm, brain, demoScript, guardrails, onboarding, firstRun, words, dial, recap, usage, tts, languages
          prompts/   kiki.js (system prompt + JSON schema)
 web/src/ App.jsx  api.js
-         screens/   ChatScreen, CallScreen, RecapCard, WordsScreen, SettingsScreen
-         voice/     browserStt (hold-to-talk), turn + recorder (call turn-taking, silence detection), player (browser TTS)
+         screens/   ChatScreen, CallScreen, IncomingCall, RecapCard, WordsScreen, SettingsScreen
+         voice/     browserStt (hold-to-talk), turn + recorder (call turn-taking, silence detection), player (natural voice / browser TTS)
          components/  bubbles, dial bar, banners, voice picker, usage sheet, helpline
 docs/    IMPLEMENTATION_PLAN.md  DEPLOY.md  screenshots/
 ```
@@ -160,7 +178,7 @@ docs/    IMPLEMENTATION_PLAN.md  DEPLOY.md  screenshots/
 | --- | --- |
 | Mic doesn't work | Use Chrome, allow the microphone (icon left of the address bar), and use `localhost` or HTTPS. |
 | Kiki's voice is silent (Chrome on macOS) | Chrome's speech engine can get stuck. Kiki retries with other voices and tells you if it's stuck; quitting Chrome fully (Cmd+Q) fixes it. To test without quitting: `open -na "Google Chrome" --args --user-data-dir="$HOME/kiki-chrome" http://localhost:3000` |
-| Kiki's voice sounds bad | ⋮ → **Kiki's voice** lists your browser's voices with previews (female Indian-English voices first). |
+| Kiki's voice sounds robotic | Add `SARVAM_API_KEY` for her natural voice, or pick a better browser voice in ⋮ → **Kiki's voice**. |
 | Your English voice notes appear in Hindi script | Tap the language pill next to the mic until it says **English**. |
 | Kiki cuts you off / waits too long | Pause slightly longer, or tap **Done talking**. Tune `SILENCE_END_MS`. |
 | "Thoda shor hai" when you spoke clearly | Chrome gave low confidence: lower `STT_MIN_CONFIDENCE` (e.g. `0.4`). |
@@ -172,6 +190,6 @@ Everything is stored in your own SQLite database (`DATA_DIR`). Chrome's speech r
 
 ## Limitations and next steps
 
-- Sarvam speech-to-text and text-to-speech (natural Indian voices, better recognition of learner speech) are planned but not built: the browser's speech is used.
+- Speech recognition is the browser's (Chrome). Sarvam speech-to-text would recognise learner speech better; only Sarvam's voice (text-to-speech) is built.
 - Real WhatsApp calling, scheduled daily calls and reminders, multi-user accounts and payments are out of scope for this prototype.
 - More language pairs, and open-source speech models to bring the cost per minute down.

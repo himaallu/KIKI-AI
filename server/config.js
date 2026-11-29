@@ -67,6 +67,21 @@ const llmEnabled = Boolean(provider && LLM_KEYS[provider]);
 
 const sarvamKey = read('SARVAM_API_KEY');
 
+// Kiki's natural voice (text-to-speech): Sarvam when SARVAM_API_KEY is set, else the browser's
+// built-in voice. Gemini TTS is opt-in (TTS_PROVIDER=gemini): its free tier allows only 10 requests
+// a day and 3 a minute, so it's only worth it with billing turned on.
+const ttsRequested = read('TTS_PROVIDER').toLowerCase();
+const ttsProvider =
+  ttsRequested === 'browser'
+    ? null
+    : ttsRequested === 'sarvam'
+      ? (sarvamKey ? 'sarvam' : null)
+      : ttsRequested === 'gemini'
+        ? (LLM_KEYS.gemini ? 'gemini' : null)
+        : sarvamKey
+          ? 'sarvam'
+          : null;
+
 export const config = {
   port: num('PORT', 3000),
   dataDir: read('DATA_DIR') || path.resolve(__dirname, '../data'),
@@ -87,7 +102,16 @@ export const config = {
   sarvam: {
     enabled: Boolean(sarvamKey),
     apiKey: sarvamKey || null,
-    ttsSpeaker: read('SARVAM_TTS_SPEAKER') || null,
+    ttsSpeaker: read('SARVAM_TTS_SPEAKER') || 'simran_enhi_companion',
+  },
+
+  tts: {
+    provider: ttsProvider, // 'sarvam' | 'gemini' | null (browser voice)
+    geminiKey: LLM_KEYS.gemini || null,
+    geminiModel: read('GEMINI_TTS_MODEL') || 'gemini-3.8-flash-lite-tts',
+    geminiVoice: read('GEMINI_TTS_VOICE') || 'Sulafat',
+    // Gemini's free tier allows 3 TTS requests per minute (and 10 a day); raise this with billing on.
+    geminiRpm: num('GEMINI_TTS_RPM', 3),
   },
 
   behaviour: {
@@ -102,9 +126,10 @@ export function featureStatus() {
   return {
     llm: config.llm.enabled ? config.llm.provider : 'not_set',
     llmModel: config.llm.enabled ? config.llm.model : null,
-    // Sarvam speech isn't built in this prototype yet: the browser's speech is always used.
+    // Speech recognition is the browser's. Kiki's voice: Sarvam / Gemini TTS when a key allows it.
     stt: 'browser',
-    tts: 'browser',
+    tts: config.tts.provider || 'browser',
+    ttsVoice: config.tts.provider === 'sarvam' ? config.sarvam.ttsSpeaker : config.tts.provider === 'gemini' ? config.tts.geminiVoice : null,
     sarvamKeySet: config.sarvam.enabled,
     demoMode: !config.llm.enabled,
     behaviour: { ...config.behaviour },

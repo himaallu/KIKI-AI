@@ -7,7 +7,8 @@ export function bannerMessages(status, error, usage) {
   if (!status) return [];
   const out = [];
   if (status.llm === 'not_set') out.push({ tone: 'info', text: 'Demo mode — LLM key not set' });
-  if (!status.sarvamKeySet) {
+  // Kiki's voice: the browser's, unless a TTS provider (Sarvam, or Gemini with its key) is on.
+  if (status.tts === 'browser' && !status.sarvamKeySet) {
     out.push({ tone: 'info', text: 'Browser voice in use — SARVAM_API_KEY key not set' });
   }
   if (usage?.enabled) {
