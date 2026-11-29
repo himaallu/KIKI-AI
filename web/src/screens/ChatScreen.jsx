@@ -5,6 +5,7 @@ import MicButton from '../components/MicButton.jsx';
 import MessageBubble, { PendingBubble } from '../components/MessageBubble.jsx';
 import QuickReplies from '../components/QuickReplies.jsx';
 import Toast from '../components/Toast.jsx';
+import VoicePicker from '../components/VoicePicker.jsx';
 import { browserSttSupported } from '../voice/browserStt.js';
 import * as player from '../voice/player.js';
 
@@ -70,6 +71,7 @@ export default function ChatScreen({ status, statusError, user, messages, pendin
   const { playingId, progress } = usePlayer();
   const [toast, setToast] = useState(null);
   const [recording, setRecording] = useState(false);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const [interim, setInterim] = useState('');
   const [micLang, setMicLang] = useState(() => store.get('kiki_mic_lang', null));
   const elapsed = useElapsed(recording);
@@ -206,7 +208,10 @@ export default function ChatScreen({ status, statusError, user, messages, pendin
     <div className="relative flex h-full flex-col">
       <ChatHeader
         subtitle={pending ? 'recording audio…' : 'online'}
-        menu={[{ label: 'Reset demo', onClick: onReset }]}
+        menu={[
+          { label: 'Kiki’s voice', onClick: () => setVoicePickerOpen(true) },
+          { label: 'Reset demo', onClick: onReset },
+        ]}
       />
       <StatusBanner status={status} error={statusError} />
 
@@ -289,6 +294,7 @@ export default function ChatScreen({ status, statusError, user, messages, pendin
         />
       </footer>
 
+      <VoicePicker open={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />
       <Toast message={toast} />
     </div>
   );

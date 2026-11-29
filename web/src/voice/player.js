@@ -5,17 +5,40 @@ const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
 export const ttsSupported = Boolean(synth);
 
 let voices = [];
+const voiceListeners = new Set();
 function loadVoices() {
   if (!synth) return;
   voices = synth.getVoices();
 }
 if (synth) {
   loadVoices();
-  synth.addEventListener?.('voiceschanged', loadVoices);
+  synth.addEventListener?.('voiceschanged', () => {
+    loadVoices();
+    voiceListeners.forEach((fn) => fn());
+  });
 }
 
-const FEMALE = /female|veena|lekha|isha|neerja|heera|priya|kalpana|swara|aditi|raveena|samantha|zira|google/i;
-const MALE = /\bmale\b|rishi|ravi|hemant|prabhat|madhur|daniel|alex|fred/i;
+// Subscribe to the voice list loading/changing (Chrome loads voices asynchronously).
+export function onVoicesChanged(fn) {
+  voiceListeners.add(fn);
+  return () => voiceListeners.delete(fn);
+}
+
+// ---- Voice ranking ----
+// Kiki is a young woman's voice. Names are what Chrome/Edge/Safari report on macOS,
+// Windows, Android and ChromeOS.
+const FEMALE =
+  /female|veena|isha|lekha|neerja|heera|swara|kalpana|priya|aditi|raveena|ananya|samantha|karen|moira|tessa|fiona|victoria|allison|ava|susan|zoe|serena|kate|nicky|sonia|libby|jenny|aria|zira|hazel|catherine|natasha|google us english|google हिन्दी|google uk english female/i;
+const MALE =
+  /\bmale\b|rishi|ravi|hemant|prabhat|madhur|daniel|alex|fred|tom\b|aaron|arthur|oliver|gordon|\blee\b|guy|ryan|david|mark|george|james|thomas|google uk english male/i;
+// macOS novelty and robotic "Eloquence" voices.
+const NOVELTY =
+  /albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|kathy|grandma|grandpa|eddy|flo\b|reed|rocko|sandy|shelley/i;
+const QUALITY = /natural|neural|enhanced|premium|online/i;
+
+function langOf(v) {
+  return v.lang.replace('_', '-').toLowerCase();
+}
 
 function scriptLang(text) {
   if (/[ऀ-ॿ]/.test(text)) return 'hi';
@@ -24,37 +47,101 @@ function scriptLang(text) {
   return 'latin';
 }
 
-function best(list) {
-  return list.find((v) => FEMALE.test(v.name) && !MALE.test(v.name)) || list.find((v) => !MALE.test(v.name)) || list[0];
+// Higher is better. Kiki's lines are romanised Hinglish, which a female Indian-English voice
+// reads best; natural-sounding female English voices come next.
+export function scoreVoice(v, script = 'latin') {
+  const lang = langOf(v);
+  let score = 0;
+  if (NOVELTY.test(v.name)) score -= 300;
+  if (MALE.test(v.name)) score -= 100;
+  else if (FEMALE.test(v.name)) score += 50;
+  if (QUALITY.test(v.name)) score += 25;
+  if (/^google/i.test(v.name)) score += 20; // Chrome's online voices sound far more natural than old compact ones
+  if (script === 'latin') {
+    if (lang === 'en-in') score += 40;
+    else if (lang.startsWith('en')) score += 15;
+    else score -= 200;
+  } else {
+    score += lang.startsWith(script) ? 60 : lang === 'en-in' ? 10 : -200;
+  }
+  return score;
 }
 
-function byLang(prefix) {
-  return voices.filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(prefix));
+function ranked(script = 'latin', list = voices) {
+  return [...list].sort((a, b) => scoreVoice(b, script) - scoreVoice(a, script));
 }
 
-// Kiki's lines are romanised Hinglish/Tanglish, which an Indian-English voice reads best.
+export function pickVoice(text) {
+  if (!voices.length) loadVoices();
+  return ranked(scriptLang(text))[0] || null;
+}
+
+// ---- User's chosen voice (from the "Kiki's voice" picker) ----
+const PREF_KEY = 'kiki_voice';
+let preferredName = (() => {
+  try {
+    return localStorage.getItem(PREF_KEY) || null;
+  } catch {
+    return null;
+  }
+})();
+
+export function getPreferredVoice() {
+  return preferredName;
+}
+
+export function setPreferredVoice(name) {
+  preferredName = name || null;
+  lastGood = undefined;
+  try {
+    if (preferredName) localStorage.setItem(PREF_KEY, preferredName);
+    else localStorage.removeItem(PREF_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+const langNames = typeof Intl !== 'undefined' && Intl.DisplayNames ? new Intl.DisplayNames(['en'], { type: 'language' }) : null;
+function langLabel(code) {
+  try {
+    return langNames?.of(code.replace('_', '-')) || code;
+  } catch {
+    return code;
+  }
+}
+
+// Voices worth offering in the picker: English + Indian languages, best first, no novelty voices.
+export function listVoiceOptions(limit = 14) {
+  if (!voices.length) loadVoices();
+  return ranked('latin', voices.filter((v) => /^(en|hi|ta|kn)/.test(langOf(v)) && !NOVELTY.test(v.name)))
+    .slice(0, limit)
+    .map((v) => ({
+      name: v.name,
+      label: v.name.replace(/^(Microsoft|Google)\s+/, '').replace(/\s*-\s*.*$/, ''),
+      detail: `${langLabel(v.lang)} · ${v.localService ? 'on this device' : 'online'}`,
+      female: FEMALE.test(v.name) && !MALE.test(v.name),
+    }));
+}
+
+export function autoVoiceName() {
+  return pickVoice('Hi')?.name || null;
+}
+
 // Voices to try in order. The fallback deliberately switches between voices built into the
 // OS (localService) and Chrome's online Google voices: they go through different engines,
 // so if one is stuck the other usually still works. `null` = the browser's default voice.
 // Name of the voice that last actually played (undefined = none yet, '' = browser default).
 let lastGood;
 
-export function voiceCandidates(text) {
+export function voiceCandidates(text, forceName) {
+  const script = scriptLang(text);
+  const wanted = forceName || preferredName;
+  const chosen = wanted && voices.find((v) => v.name === wanted);
   const remembered = lastGood === '' ? null : voices.find((v) => v.name === lastGood);
-  const first = lastGood !== undefined && remembered !== undefined ? remembered : pickVoice(text);
-  const english = voices.filter((v) => v.lang.toLowerCase().startsWith('en') && v !== first);
-  const other = first
-    ? best(english.filter((v) => v.localService !== first.localService)) || best(english)
-    : best(english);
+  const first = chosen || (lastGood !== undefined && remembered !== undefined ? remembered : pickVoice(text));
+  const others = ranked(script).filter((v) => v !== first && scoreVoice(v, script) > -50);
+  const other = first ? others.find((v) => v.localService !== first.localService) || others[0] : others[0];
   return [first, other, null].filter((v, i, arr) => v !== undefined && arr.indexOf(v) === i);
-}
-
-export function pickVoice(text) {
-  if (!voices.length) loadVoices();
-  const s = scriptLang(text);
-  const native = { hi: 'hi', ta: 'ta', kn: 'kn' }[s];
-  if (native && byLang(native).length) return best(byLang(native));
-  return best(byLang('en-in')) || best(byLang('en-gb')) || best(byLang('en')) || voices[0] || null;
 }
 
 // ---- queue + subscription ----
@@ -221,7 +308,7 @@ function playNext() {
     starting = false;
     if (current || !queue.length) return;
     const item = queue.shift();
-    speakItem(item, 0, voiceCandidates(item.text));
+    speakItem(item, 0, voiceCandidates(item.text, item.voiceName));
   }, 250);
 }
 
@@ -249,4 +336,9 @@ export function stop() {
     emit();
   }
   return busy;
+}
+
+// Play a short sample with one specific voice (used by the voice picker).
+export function preview(name, text = "Hi! I'm Kiki. Chalo, aaj thodi baat karte hain?") {
+  play({ id: 'preview', text, voiceName: name });
 }
