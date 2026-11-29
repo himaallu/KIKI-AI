@@ -156,3 +156,21 @@ export const messages = {
     return offer && !offer.meta.answered ? offer : null;
   },
 };
+
+export const calls = {
+  create: (userId) => {
+    const info = db.prepare('INSERT INTO calls (user_id, started_at) VALUES (?, ?)').run(userId, now());
+    return calls.get(info.lastInsertRowid);
+  },
+  get: (id) => db.prepare('SELECT * FROM calls WHERE id = ?').get(id),
+  end: (id) => {
+    db.prepare('UPDATE calls SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(now(), id);
+    return calls.get(id);
+  },
+  // How many times Kiki has spoken in this call (drives the demo script position).
+  kikiTurns: (id) =>
+    db.prepare("SELECT COUNT(*) AS n FROM messages WHERE call_id = ? AND role = 'kiki'").get(id).n,
+  // Any call left open (tab closed mid-call) gets closed when a new one starts.
+  closeOpen: (userId) =>
+    db.prepare('UPDATE calls SET ended_at = ? WHERE user_id = ? AND ended_at IS NULL').run(now(), userId),
+};

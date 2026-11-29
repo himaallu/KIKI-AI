@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 import ChatScreen from './screens/ChatScreen.jsx';
+import CallScreen from './screens/CallScreen.jsx';
 import * as player from './voice/player.js';
 
 const USER_KEY = 'kiki_user_id';
@@ -27,7 +28,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [messages, setMessages] = useState([]);
   const [pending, setPending] = useState(false);
-  const [callNotice, setCallNotice] = useState(false);
+  const [inCall, setInCall] = useState(false);
 
   // Load status + the local user; keep retrying until the server is up.
   useEffect(() => {
@@ -115,22 +116,20 @@ export default function App() {
         pending={pending}
         onSend={send}
         onReset={reset}
-        onStartCall={() => setCallNotice(true)}
+        onStartCall={() => {
+          player.stop();
+          setInCall(true);
+        }}
       />
-      {callNotice && (
-        // Placeholder until the call screen is built in Phase 3.
-        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-wa-header px-8 text-center text-white">
-          <div className="flex h-24 w-24 items-center justify-center rounded-full bg-wa-green text-4xl font-bold">K</div>
-          <div className="text-xl font-semibold">Calling Kiki…</div>
-          <p className="text-sm text-white/80">The live call screen is built in Phase 3.</p>
-          <button
-            type="button"
-            onClick={() => setCallNotice(false)}
-            className="mt-4 rounded-full bg-red-500 px-6 py-3 text-sm font-semibold"
-          >
-            Back to chat
-          </button>
-        </div>
+      {inCall && user && (
+        <CallScreen
+          user={user}
+          onEnded={(res) => {
+            if (res.user) setUser(res.user);
+            if (res.messages?.length) setMessages((m) => [...m, ...res.messages]);
+            setInCall(false);
+          }}
+        />
       )}
     </div>
   );

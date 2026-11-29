@@ -59,6 +59,21 @@ function CallOffer({ message, live, onAnswer }) {
 }
 
 export default function MessageBubble({ message, playing, progress, onPlay, liveOfferId, onAnswerOffer }) {
+  if (message.meta?.callLog) {
+    const sec = message.meta.callLog.durationSec || 0;
+    return (
+      <div className="my-1 flex w-fit items-center gap-2 self-center rounded-lg bg-white px-3 py-1.5 text-[13px] text-wa-ink shadow-[0_1px_0.5px_rgba(0,0,0,0.13)]">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" className="text-wa-teal" aria-hidden="true">
+          <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" />
+        </svg>
+        <span>
+          Voice call with Kiki · {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, '0')}
+        </span>
+        <span className="text-[11px] text-wa-muted">{clock(message.created_at)}</span>
+      </div>
+    );
+  }
+
   const mine = message.role === 'user';
   const isVoice = message.meta?.voice;
   const isOffer = message.meta?.offer === 'call';

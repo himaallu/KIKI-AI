@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Avatar from './Avatar.jsx';
 
-export default function ChatHeader({ subtitle = 'online', menu = [] }) {
+export default function ChatHeader({ subtitle = 'online', menu = [], onCall }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -19,6 +19,19 @@ export default function ChatHeader({ subtitle = 'online', menu = [] }) {
         <div className="truncate text-base font-semibold leading-tight">Kiki</div>
         <div className="truncate text-xs leading-tight text-white/80">{subtitle}</div>
       </div>
+      {onCall && (
+        <button
+          type="button"
+          onClick={onCall}
+          className="rounded-full p-2 text-white/90 hover:bg-white/10"
+          aria-label="Call Kiki"
+          data-noautoplay=""
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+            <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" />
+          </svg>
+        </button>
+      )}
       <div ref={ref} className="relative">
         <button
           type="button"

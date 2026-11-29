@@ -1,8 +1,9 @@
 // POST /api/turn — one conversation turn.
-// Phase 2 handles mode "chat": onboarding by voice, the language/goal chips, and the
-// "Shall I call you now?" offer. Mode "call" arrives in Phase 3.
+// mode "chat": onboarding by voice, the language/goal chips, and the "Shall I call you now?" offer.
+// mode "call": one turn of a live call (demo script for now; the LLM arrives in Phase 4).
 import { Router } from 'express';
-import { users, messages } from '../db.js';
+import { users, messages, calls } from '../db.js';
+import { demoLine } from '../services/demoScript.js';
 import { PAIRS } from '../services/languages.js';
 import {
   detectPair, detectGoal, detectName, goalByKey, goalByLabel,
@@ -54,7 +55,8 @@ router.post('/', (req, res) => {
   const { userId, mode = 'chat', text, sttLang, durationMs, pair, goal, action, messageId } = req.body || {};
   let user = typeof userId === 'string' ? users.get(userId) : null;
   if (!user) return res.status(404).json({ error: 'user_not_found' });
-  if (mode !== 'chat') return res.status(501).json({ error: 'call_mode_not_built_yet' });
+  if (mode === 'call') return callTurn(req, res, user);
+  if (mode !== 'chat') return res.status(400).json({ error: 'bad_mode' });
 
   const out = [];
   let resultAction = null;
@@ -126,5 +128,35 @@ router.post('/', (req, res) => {
   }
   res.json({ user: publicUser(users.get(user.id)), messages: out, action: resultAction });
 });
+
+// ---- One turn of a call ----
+function callTurn(req, res, user) {
+  const { callId, text } = req.body || {};
+  const call = calls.get(Number(callId));
+  if (!call || call.user_id !== user.id) return res.status(404).json({ error: 'call_not_found' });
+  if (call.ended_at) return res.status(409).json({ error: 'call_ended' });
+  const pair = publicUser(user).pair;
+
+  const transcript = String(text || '').trim().slice(0, 1000);
+  if (!transcript) return res.status(400).json({ error: 'empty_turn' }); // noise handling: Phase 6
+
+  messages.add({ userId: user.id, callId: call.id, role: 'user', text: transcript, kind: 'call' });
+
+  // Demo mode: next scripted line, whatever was said.
+  const out = demoLine(pair, calls.kikiTurns(call.id));
+  const kiki = messages.add({
+    userId: user.id, callId: call.id, role: 'kiki', text: out.reply, kind: 'call',
+    meta: { recasts: out.recasts, used: out.target_words_user_used_correctly, introduced: out.target_words_kiki_introduced },
+  });
+
+  res.json({
+    text: out.reply,
+    transcript,
+    recasts: out.recasts,
+    kikiMessageId: kiki.id,
+    action: out.isLast ? 'end_call' : null, // the closing line ends the scripted call
+    dial: user.dial,
+  });
+}
 
 export default router;

@@ -29,4 +29,16 @@ export const api = {
   // One chat turn: { text, sttConfidence, sttLang, durationMs } or { pair } or { goal }
   // or { action: 'call_yes' | 'call_not_now', messageId }
   turn: (userId, body) => request('/api/turn', { method: 'POST', body: { userId, mode: 'chat', ...body } }),
+  callStart: (userId) => request('/api/call/start', { method: 'POST', body: { userId } }),
+  callTurn: (userId, callId, body) => request('/api/turn', { method: 'POST', body: { userId, callId, mode: 'call', ...body } }),
+  callEnd: (userId, callId) => request('/api/call/end', { method: 'POST', body: { userId, callId } }),
+  // Best-effort end when the tab is closed mid-call.
+  callEndBeacon: (userId, callId) => {
+    try {
+      const blob = new Blob([JSON.stringify({ userId, callId })], { type: 'application/json' });
+      navigator.sendBeacon?.('/api/call/end', blob);
+    } catch {
+      /* ignore */
+    }
+  },
 };

@@ -6,11 +6,15 @@ Today, Indians try to learn a language by **tapping through apps and filling tex
 
 The real product lives on WhatsApp. This prototype is a mobile web app styled like WhatsApp.
 
-> 🚧 Work in progress. Phases 1–2 are done (skeleton; voice chat + onboarding): see [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+> 🚧 Work in progress. Phases 1–3 are done (skeleton; voice chat + onboarding; live call in demo mode): see [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 
 ## How you talk to Kiki
 
 There is no text box: **press and hold the mic button, speak, and let go** to send a voice note. Kiki answers with voice notes (tap ▶ to replay). Tell Kiki which language you want to speak and why, e.g. *"Mujhe English bolna seekhna hai, interview ke liye"*. The pill next to the mic (हिंदी / English / தமிழ் / ಕನ್ನಡ) sets which language the browser listens for. Quick-reply chips (Hindi → English, Tamil → Hindi, Hindi → Kannada, English → Hindi) are a backup. English speakers can just say *"I want to learn Hindi"*. You can answer *"Shall I call you now?"* by tapping Yes / Not now or by saying *"haan"* / *"abhi nahi"*.
+
+### The call
+
+Say yes to *"Shall I call you now?"* (or tap 📞 in the header once onboarded). Kiki speaks first, then the mic opens by itself: just talk, and when you pause for `SILENCE_END_MS` (1.2 s) your turn ends and Kiki replies. The mic is never open while Kiki speaks. The screen shows the **language dial** (e.g. *20% English · 80% Hindi*), live captions with Kiki's gentle corrections underlined, mute, and end call. Without an LLM key, Kiki follows a scripted demo conversation for each language pair and ends the call after the closing line; calls also end automatically after `MAX_CALL_SECONDS`.
 
 **Use Google Chrome** for voice input when no Sarvam key is set: browser speech recognition is Chrome-only (recent Safari also works) and needs an internet connection. The ⋮ menu has **Reset demo**.
 

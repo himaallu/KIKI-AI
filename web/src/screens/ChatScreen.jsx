@@ -131,7 +131,9 @@ export default function ChatScreen({ status, statusError, user, messages, pendin
     const tail = [];
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
-      if (m.role !== 'kiki' || heard.has(m.id)) break;
+      if (m.role !== 'kiki') break;
+      if (!m.meta?.voice) continue; // call logs etc. aren't voice notes
+      if (heard.has(m.id)) break;
       tail.unshift(m);
     }
     return tail;
@@ -208,6 +210,7 @@ export default function ChatScreen({ status, statusError, user, messages, pendin
     <div className="relative flex h-full flex-col">
       <ChatHeader
         subtitle={pending ? 'recording audio…' : 'online'}
+        onCall={user?.step === 'ready' ? () => onStartCall?.() : undefined}
         menu={[
           { label: 'Kiki’s voice', onClick: () => setVoicePickerOpen(true) },
           { label: 'Reset demo', onClick: onReset },

@@ -188,6 +188,15 @@ function clearTimers() {
   clearTimeout(endGuard);
 }
 
+// Promises waiting for the queue to drain (see speak()).
+let drainWaiters = [];
+function settleIfIdle() {
+  if (current || starting || queue.length) return;
+  const waiters = drainWaiters;
+  drainWaiters = [];
+  waiters.forEach((resolve) => resolve());
+}
+
 function finish() {
   clearTimers();
   if (current) keepAlive.delete(current.utter);
@@ -195,6 +204,7 @@ function finish() {
   progress = 0;
   emit();
   playNext();
+  settleIfIdle();
 }
 
 function fail(item, reason) {
@@ -306,7 +316,7 @@ function playNext() {
   synth.cancel();
   setTimeout(() => {
     starting = false;
-    if (current || !queue.length) return;
+    if (current || !queue.length) return settleIfIdle();
     const item = queue.shift();
     speakItem(item, 0, voiceCandidates(item.text, item.voiceName));
   }, 250);
@@ -335,7 +345,19 @@ export function stop() {
     progress = 0;
     emit();
   }
+  if (!starting) settleIfIdle();
   return busy;
+}
+
+// Play notes and resolve when they've finished (or failed, or were stopped).
+// Used by the call screen to know when to open the mic.
+export function speak(items) {
+  return new Promise((resolve) => {
+    if (!synth) return resolve();
+    play(items);
+    drainWaiters.push(resolve);
+    settleIfIdle();
+  });
 }
 
 // Play a short sample with one specific voice (used by the voice picker).

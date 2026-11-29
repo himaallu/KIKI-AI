@@ -6,6 +6,7 @@ import { dbPath } from './db.js';
 import statusRouter from './routes/status.js';
 import userRouter from './routes/user.js';
 import turnRouter from './routes/turn.js';
+import callRouter from './routes/call.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -15,6 +16,7 @@ app.use(express.json({ limit: '10mb' })); // room for base64 audio later
 app.use('/api/status', statusRouter);
 app.use('/api/user', userRouter);
 app.use('/api/turn', turnRouter);
+app.use('/api/call', callRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
 
 // ---- Frontend (built by Vite into web/dist) ----
