@@ -217,3 +217,24 @@ export const words = {
   known: (userId, limit = 40) =>
     db.prepare('SELECT word FROM words WHERE user_id = ? ORDER BY correct_uses DESC, first_seen DESC LIMIT ?').all(userId, limit).map((r) => r.word),
 };
+
+Object.assign(words, {
+  get: (userId, word) => db.prepare('SELECT * FROM words WHERE user_id = ? AND word = ?').get(userId, word),
+  insert: (userId, word, lang, status, correctUses = 0) =>
+    db
+      .prepare('INSERT OR IGNORE INTO words (user_id, word, lang, status, correct_uses, first_seen) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, word, lang, status, correctUses, now()),
+  setUses: (userId, word, correctUses, status) =>
+    db.prepare('UPDATE words SET correct_uses = ?, status = ? WHERE user_id = ? AND word = ?').run(correctUses, status, userId, word),
+  list: (userId) => db.prepare('SELECT * FROM words WHERE user_id = ? ORDER BY correct_uses DESC, first_seen DESC').all(userId),
+});
+
+Object.assign(calls, {
+  setTargetWords: (id, n) => db.prepare('UPDATE calls SET target_words_count = ? WHERE id = ?').run(n, id),
+});
+
+export const recaps = {
+  add: (callId, recap) => {
+    db.prepare('INSERT INTO recaps (call_id, phrases_json, created_at) VALUES (?, ?, ?)').run(callId, JSON.stringify(recap), now());
+  },
+};

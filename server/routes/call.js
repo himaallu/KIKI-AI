@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { users, messages, calls } from '../db.js';
 import { config } from '../config.js';
 import { greeting, demoMode } from '../services/brain.js';
+import { buildRecap, postRecap } from '../services/recap.js';
 import { publicUser } from '../services/userView.js';
 
 const router = Router();
@@ -41,8 +42,8 @@ router.post('/start', wrap(async (req, res) => {
   });
 }));
 
-// End a call: close it and post a "Voice call" entry in the chat.
-// (Phase 5 adds the recap card and the dial increase here.)
+// End a call: close it, update the dial, and post the recap card (or a plain
+// "Voice call" entry if nothing was said) in the chat.
 router.post('/end', (req, res) => {
   const user = users.get(req.body?.userId);
   if (!user) return res.status(404).json({ error: 'user_not_found' });
@@ -52,18 +53,23 @@ router.post('/end', (req, res) => {
   const alreadyEnded = Boolean(call.ended_at);
   const ended = calls.end(call.id);
   const durationSec = Math.max(0, Math.round((Date.parse(ended.ended_at) - Date.parse(ended.started_at)) / 1000));
-  const log = alreadyEnded
-    ? null
-    : messages.add({
-        userId: user.id,
-        callId: call.id,
-        role: 'kiki',
-        text: 'Voice call',
-        kind: 'system',
-        meta: { callLog: { durationSec, turns: calls.kikiTurns(call.id) } },
-      });
+  let log = null;
+  let recap = null;
+  if (!alreadyEnded) {
+    recap = buildRecap({ user, call: ended, durationSec });
+    log = recap
+      ? postRecap(user.id, recap)
+      : messages.add({
+          userId: user.id,
+          callId: call.id,
+          role: 'kiki',
+          text: 'Voice call',
+          kind: 'system',
+          meta: { callLog: { durationSec, turns: calls.kikiTurns(call.id) } },
+        });
+  }
 
-  res.json({ durationSec, messages: log ? [log] : [], user: publicUser(users.get(user.id)) });
+  res.json({ durationSec, recap, messages: log ? [log] : [], user: publicUser(users.get(user.id)) });
 });
 
 export default router;

@@ -68,7 +68,7 @@ function useElapsed(running) {
   return ms;
 }
 
-export default function ChatScreen({ status, statusError, usage, user, messages, pending, onSend, onReset, onStartCall }) {
+export default function ChatScreen({ status, statusError, usage, user, messages, pending, onSend, onReset, onStartCall, onOpenWords, onNextDay }) {
   const { playingId, progress } = usePlayer();
   const [toast, setToast] = useState(null);
   const [recording, setRecording] = useState(false);
@@ -214,9 +214,25 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
         subtitle={pending ? 'recording audio…' : 'online'}
         onCall={user?.step === 'ready' ? () => onStartCall?.() : undefined}
         menu={[
+          ...(user?.step === 'ready' ? [{ label: 'My words', onClick: () => onOpenWords?.() }] : []),
           { label: 'Kiki’s voice', onClick: () => setVoicePickerOpen(true) },
           ...(status?.llm && status.llm !== 'not_set'
             ? [{ label: `${{ gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude' }[status.llm] || 'AI'} usage`, onClick: () => setUsageOpen(true) }]
+            : []),
+          ...(user?.step === 'ready'
+            ? [
+                {
+                  label: 'Simulate next day (demo)',
+                  onClick: async () => {
+                    try {
+                      const res = await onNextDay();
+                      playMessages(res.messages || []);
+                    } catch {
+                      showToast('Couldn’t reach Kiki. Check the server and try again.');
+                    }
+                  },
+                },
+              ]
             : []),
           { label: 'Reset demo', onClick: onReset },
         ]}
@@ -239,6 +255,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
                 onPlay={(msg) => (playingId === msg.id ? player.stop() : playMessages([msg]))}
                 liveOfferId={pending ? null : liveOfferId}
                 onAnswerOffer={(msg, ans) => send({ action: ans === 'yes' ? 'call_yes' : 'call_not_now', messageId: msg.id })}
+                onOpenWords={onOpenWords}
               />
             </div>
           ))}

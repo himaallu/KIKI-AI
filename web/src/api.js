@@ -27,6 +27,8 @@ export const api = {
   // Get-or-create the local user → { user, messages }
   user: (id) => request('/api/user', { method: 'POST', body: id ? { id } : {} }),
   reset: (id) => request('/api/user/reset', { method: 'POST', body: { id } }),
+  nextDay: (id) => request('/api/user/next-day', { method: 'POST', body: { id } }),
+  words: (userId) => request(`/api/words?userId=${encodeURIComponent(userId)}`),
   // One chat turn: { text, sttConfidence, sttLang, durationMs } or { pair } or { goal }
   // or { action: 'call_yes' | 'call_not_now', messageId }
   turn: (userId, body) => request('/api/turn', { method: 'POST', body: { userId, mode: 'chat', ...body } }),

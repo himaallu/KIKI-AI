@@ -8,6 +8,7 @@ import userRouter from './routes/user.js';
 import turnRouter from './routes/turn.js';
 import callRouter from './routes/call.js';
 import usageRouter from './routes/usage.js';
+import wordsRouter from './routes/words.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -19,6 +20,7 @@ app.use('/api/user', userRouter);
 app.use('/api/turn', turnRouter);
 app.use('/api/call', callRouter);
 app.use('/api/usage', usageRouter);
+app.use('/api/words', wordsRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
 
 // ---- Frontend (built by Vite into web/dist) ----

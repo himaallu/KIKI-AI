@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { users, messages, calls } from '../db.js';
 import * as brain from '../services/brain.js';
+import { applyTurnWords } from '../services/words.js';
 import { PAIRS } from '../services/languages.js';
 import {
   detectPair, detectGoal, detectName, goalByKey, goalByLabel,
@@ -161,12 +162,15 @@ async function callTurn(req, res, user) {
 
   // LLM reply (or the next demo-script line when no key is set).
   const out = await brain.reply({ user, pair, callId: call.id, dial: user.dial, kikiTurnsSoFar: calls.kikiTurns(call.id) });
+  // Word map: introduced → "understands"; used correctly 3 times → "can say".
+  const w = applyTurnWords(user.id, user.target_lang, out.target_words_user_used_correctly, out.target_words_kiki_introduced);
   const kiki = messages.add({
     userId: user.id, callId: call.id, role: 'kiki', text: out.reply, kind: 'call',
     meta: {
       recasts: out.recasts,
-      used: out.target_words_user_used_correctly,
-      introduced: out.target_words_kiki_introduced,
+      used: w.used,
+      introduced: w.introduced,
+      unlocked: w.unlocked,
       struggling: out.user_struggling,
     },
   });
@@ -179,6 +183,7 @@ async function callTurn(req, res, user) {
     action: out.call_should_end ? 'end_call' : null, // goodbye said (or the demo script's closing line)
     suggestion: brain.demoMode() ? out.suggest : null,
     llmError: out.llmError || null,
+    unlocked: w.unlocked, // "New word unlocked: office" toast
     dial: user.dial,
   });
 }

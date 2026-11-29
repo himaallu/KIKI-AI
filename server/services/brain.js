@@ -79,7 +79,12 @@ export const demoMode = () => !config.llm.enabled;
 
 // Kiki's first line when the call connects.
 export async function greeting({ user, pair, callId, dial }) {
-  if (demoMode()) return { ...demoLine(pair, 0), demo: true };
+  if (demoMode()) {
+    // A returning caller hears a memory first ("So, did your boss calm down?"), then the script.
+    const opener = memory.list(user.id).length ? demoOpener(user, pair) : null;
+    const first = demoLine(pair, 0);
+    return { ...first, reply: opener ? `${opener} ${first.reply}` : first.reply, demo: true };
+  }
   const out = await askLlm({ user, callId, dial, purpose: 'greeting', extraUserLine: (facts) => greetingInstruction(user, facts) });
   // If the LLM is unavailable at the start, open with the scripted greeting instead of an apology.
   if (out.llmError === 'error') return { ...demoLine(pair, 0), llmError: 'error' };
@@ -90,6 +95,7 @@ export async function greeting({ user, pair, callId, dial }) {
 export async function reply({ user, pair, callId, dial, kikiTurnsSoFar }) {
   if (demoMode()) {
     const line = demoLine(pair, kikiTurnsSoFar);
+    memory.add(user.id, line.new_memory_facts); // so "Simulate next day" can remember things in demo mode too
     return { ...line, call_should_end: line.isLast, demo: true };
   }
   return askLlm({ user, callId, dial, purpose: 'call reply' });
@@ -118,4 +124,57 @@ export async function extractOnboarding(text) {
   } catch {
     return null;
   }
+}
+
+// ---- "Simulate next day": Kiki messages first, opening with something she remembers ----
+const CALL_ASK = {
+  Hindi: 'Call karein? Bas 5 minute.',
+  Tamil: 'Call pannalaama? Bas 5 minute.',
+  English: 'Call karein? Shall we talk? Bas 5 minute.',
+};
+
+// Scripted openers for facts the demo scripts create (plus a friendly default).
+const DEMO_OPENERS = [
+  [/boss/i, { Hindi: 'So, did your boss calm down?', English: 'So, did your boss calm down?', Tamil: 'Boss calm aagitaara?' }],
+  [/interview/i, { Hindi: 'So, interview kaisa gaya?', English: 'So, interview kaisa gaya? How did it go?', Tamil: 'Interview eppadi pochu?' }],
+  [/meeting/i, { Hindi: 'Meeting kaisi rahi?', English: 'Meeting kaisi rahi? How was it?', Tamil: 'Meeting kaisi rahi?' }],
+  [/dinner/i, { Hindi: 'Dinner kaisa tha?', English: 'Family dinner kaisa tha? How was it?', Tamil: 'Dinner eppadi irundhuchu?' }],
+];
+
+function demoOpener(user, pair) {
+  const facts = memory.list(user.id).reverse(); // newest first
+  const mother = PAIRS[pair]?.mother || 'Hindi';
+  for (const fact of facts) {
+    for (const [re, lines] of DEMO_OPENERS) if (re.test(fact)) return lines[mother] || lines.Hindi;
+  }
+  return { Hindi: 'Kal bahut maza aaya!', English: 'Kal bahut maza aaya! I enjoyed our chat.', Tamil: 'Nethu romba jolly-aa irundhuchu!' }[mother];
+}
+
+const OPENER_SCHEMA = { type: 'object', properties: { opener: { type: 'string' } }, required: ['opener'] };
+
+export async function nextDayMessage(user, pair) {
+  const mother = PAIRS[pair]?.mother || 'Hindi';
+  const ask = CALL_ASK[mother] || CALL_ASK.Hindi;
+  const facts = memory.list(user.id);
+  let opener = null;
+  if (!demoMode() && facts.length) {
+    try {
+      const { json } = await generateJSON({
+        system: `You are Kiki, ${user.name || 'a learner'}'s warm, playful friend who helps them practise ${user.target_lang} (mother tongue ${user.mother_tongue}).
+It's the next day. Write ONE short, friendly line (under 12 words) that follows up on something you remember, e.g. "So, did your boss calm down?".
+Mix about ${user.dial}% ${user.target_lang} with ${user.mother_tongue}, in Latin letters only. Don't ask to call; that's added after your line.
+Things you remember (newest last): ${facts.map((f) => `"${f}"`).join('; ')}
+Respond ONLY with JSON: {"opener": "..."}`,
+        messages: [{ role: 'user', text: '(Write the follow-up line.)' }],
+        schema: OPENER_SCHEMA,
+        purpose: 'next-day opener',
+        maxTokens: 80,
+      });
+      if (typeof json?.opener === 'string' && json.opener.trim()) opener = json.opener.trim().slice(0, 140);
+    } catch {
+      /* fall back to the scripted opener */
+    }
+  }
+  if (!opener) opener = facts.length ? demoOpener(user, pair) : null;
+  return opener ? `${opener} ${ask}` : ask;
 }

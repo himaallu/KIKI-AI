@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 import ChatScreen from './screens/ChatScreen.jsx';
 import CallScreen from './screens/CallScreen.jsx';
+import WordsScreen from './screens/WordsScreen.jsx';
+import RecapCard from './screens/RecapCard.jsx';
 import * as player from './voice/player.js';
 
 const USER_KEY = 'kiki_user_id';
@@ -30,6 +32,8 @@ export default function App() {
   const [pending, setPending] = useState(false);
   const [inCall, setInCall] = useState(false);
   const [usage, setUsage] = useState(null);
+  const [wordsOpen, setWordsOpen] = useState(false);
+  const [recapSheet, setRecapSheet] = useState(null);
   const refreshUsage = useCallback(() => api.usage().then(setUsage).catch(() => {}), []);
 
   // Load status + the local user; keep retrying until the server is up.
@@ -123,7 +127,19 @@ export default function App() {
         onReset={reset}
         onStartCall={() => {
           player.stop();
+          setRecapSheet(null);
           setInCall(true);
+        }}
+        onOpenWords={() => setWordsOpen(true)}
+        onNextDay={async () => {
+          const res = await api.nextDay(user.id);
+          setMessages((m) => {
+            // The new offer replaces any older open one.
+            const updated = m.map((x) => (x.meta?.offer === 'call' && !x.meta.answered ? { ...x, meta: { ...x.meta, answered: 'superseded' } } : x));
+            return [...updated, ...res.messages];
+          });
+          refreshUsage();
+          return res;
         }}
       />
       {inCall && user && (
@@ -134,9 +150,27 @@ export default function App() {
             if (res.messages?.length) setMessages((m) => [...m, ...res.messages]);
             setInCall(false);
             refreshUsage();
+            if (res.recap) setRecapSheet(res.recap);
           }}
         />
       )}
+      {recapSheet && !inCall && (
+        <div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/40" onClick={() => setRecapSheet(null)} data-noautoplay="">
+          <div className="rounded-t-2xl bg-white px-4 pb-5 pt-4 shadow-xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Call recap">
+            <RecapCard
+              recap={recapSheet}
+              onOpenWords={() => {
+                setRecapSheet(null);
+                setWordsOpen(true);
+              }}
+            />
+            <button type="button" onClick={() => setRecapSheet(null)} className="mt-4 w-full rounded-full bg-wa-teal py-2.5 text-sm font-semibold text-white">
+              Back to chat
+            </button>
+          </div>
+        </div>
+      )}
+      {wordsOpen && user && <WordsScreen user={user} onClose={() => setWordsOpen(false)} />}
     </div>
   );
 }

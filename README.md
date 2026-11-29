@@ -6,7 +6,7 @@ Today, Indians try to learn a language by **tapping through apps and filling tex
 
 The real product lives on WhatsApp. This prototype is a mobile web app styled like WhatsApp.
 
-> 🚧 Work in progress. Phases 1–4 are done (skeleton; voice chat + onboarding; live call; real AI with Gemini/OpenAI/Claude + usage counter). Sarvam voice is not built yet: see [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+> 🚧 Work in progress. Phases 1–5 are done (skeleton; voice chat + onboarding; live call; real AI with Gemini/OpenAI/Claude + usage counter; words, recap and language dial). Sarvam voice is not built yet: see [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 
 ## How you talk to Kiki
 
@@ -15,6 +15,13 @@ There is no text box: **press and hold the mic button, speak, and let go** to se
 ### The call
 
 Say yes to *"Shall I call you now?"* (or tap 📞 in the header once onboarded). Kiki speaks first, then the mic opens by itself: just talk, and when you pause for `SILENCE_END_MS` (1.5 s; longer if your sentence sounds unfinished, e.g. ends in *and*, *because*, *aur*) your turn ends and Kiki replies. You can also tap **Done talking**. The mic is never open while Kiki speaks. The screen shows the **language dial** (e.g. *20% English · 80% Hindi*), live captions with Kiki's gentle corrections underlined, mute, and end call. Without an LLM key, Kiki follows a scripted demo conversation for each language pair (she doesn't understand what you say; the screen shows a *try saying* hint for each turn) and ends the call after the closing line; calls also end automatically after `MAX_CALL_SECONDS`.
+
+### After the call
+
+- A **recap card** appears (and stays in the chat): *Today you said* (Kiki's natural versions of your sentences), words you can now say, new words, and the dial change, e.g. *Next call: 30% English ▲ from 20%*.
+- **Language dial:** starts at 20%. After a call where you used 5 or more target-language words correctly, Kiki speaks 10% more of that language next time (up to 90%).
+- **My words** (⋮ menu): *Understands* (words Kiki introduced) and *Can say* (words you've used correctly 3 times). During a call a toast shows *New word unlocked: office*.
+- **Simulate next day (demo)** (⋮ menu): Kiki messages first, following up on something she remembers (*"So, interview kaisa gaya? Call karein?"*), with Yes / Not now. The next call opens with that memory.
 
 **Use Google Chrome** for voice input when no Sarvam key is set: browser speech recognition is Chrome-only (recent Safari also works) and needs an internet connection. The ⋮ menu has **Reset demo**.
 

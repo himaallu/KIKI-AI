@@ -100,6 +100,14 @@ export default function CallScreen({ user, onEnded }) {
   const [error, setError] = useState(null);
   const [suggestion, setSuggestion] = useState(null);
   const [demoMode, setDemoMode] = useState(false);
+  const [unlockToast, setUnlockToast] = useState(null);
+  const toastTimer = useRef(null);
+  const showUnlocked = (list) => {
+    if (!list?.length) return;
+    setUnlockToast(list.length === 1 ? `New word unlocked: ${list[0]}` : `New words unlocked: ${list.join(', ')}`);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setUnlockToast(null), 3500);
+  };
   const langs = listenLangs(user);
   const [lang, setLang] = useState(langs[0]);
 
@@ -241,6 +249,7 @@ export default function CallScreen({ user, onEnded }) {
         }
         if (!live()) return;
         if (typeof res.dial === 'number') setDial(res.dial);
+        showUnlocked(res.unlocked);
         setSuggestion(res.suggestion || null);
         addCaption({ id: res.kikiMessageId, role: 'kiki', text: res.text, recasts: res.recasts });
         if (res.llmError === 'quota') addCaption({ id: `q-${Date.now()}`, role: 'system', text: 'The AI’s daily quota is used up, so Kiki is ending the call.' });
@@ -314,6 +323,12 @@ export default function CallScreen({ user, onEnded }) {
 
   return (
     <div className="absolute inset-0 z-40 flex flex-col bg-gradient-to-b from-[#0B3D36] via-[#075E54] to-[#06443D] text-white">
+      {unlockToast && (
+        <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4" role="status" aria-live="assertive">
+          <div className="animate-bounce rounded-full bg-white px-4 py-2 text-sm font-semibold text-wa-header shadow-lg">🎉 {unlockToast}</div>
+        </div>
+      )}
+
       {/* Top: who + timer + dial */}
       <div className="flex flex-col items-center gap-1 px-6 pt-8">
         <div className="flex items-center gap-1.5 text-xs text-white/70">

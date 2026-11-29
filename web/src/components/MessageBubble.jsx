@@ -1,6 +1,7 @@
 import Avatar from './Avatar.jsx';
 import Waveform from './Waveform.jsx';
 import { estimateMs } from '../voice/player.js';
+import RecapCard from '../screens/RecapCard.jsx';
 
 function clock(iso) {
   const d = iso ? new Date(iso) : new Date();
@@ -58,7 +59,22 @@ function CallOffer({ message, live, onAnswer }) {
   );
 }
 
-export default function MessageBubble({ message, playing, progress, onPlay, liveOfferId, onAnswerOffer }) {
+export default function MessageBubble({ message, playing, progress, onPlay, liveOfferId, onAnswerOffer, onOpenWords }) {
+  if (message.meta?.daySeparator) {
+    return (
+      <div className="my-2 w-fit self-center rounded-md bg-white/90 px-3 py-1 text-xs text-wa-muted shadow-sm">{message.meta.daySeparator}</div>
+    );
+  }
+
+  if (message.meta?.recap) {
+    return (
+      <div className="relative w-[88%] self-start rounded-lg rounded-tl-none bg-white px-3 pb-2 pt-2.5 shadow-[0_1px_0.5px_rgba(0,0,0,0.13)]">
+        <RecapCard recap={message.meta.recap} onOpenWords={onOpenWords} compact />
+        <div className="mt-1 text-right text-[11px] text-wa-muted">{clock(message.created_at)}</div>
+      </div>
+    );
+  }
+
   if (message.meta?.callLog) {
     const sec = message.meta.callLog.durationSec || 0;
     return (

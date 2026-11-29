@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { users, messages } from '../db.js';
 import { GREETING } from '../services/onboarding.js';
 import { publicUser } from '../services/userView.js';
+import { nextDayMessage } from '../services/brain.js';
 
 const router = Router();
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(id);
@@ -39,6 +40,27 @@ router.post('/reset', (req, res) => {
   users.deleteAll(id);
   createWithGreeting(id);
   res.json(payload(id));
+});
+
+// POST /api/user/next-day { id } (dev button "Simulate next day"): a day separator, then
+// Kiki messages first, opening with something she remembers, and asks "Call karein?".
+router.post('/next-day', async (req, res, next) => {
+  try {
+    const { id } = req.body || {};
+    const user = validId(id) ? users.get(id) : null;
+    if (!user) return res.status(404).json({ error: 'user_not_found' });
+    const pu = publicUser(user);
+    if (!pu.pair) return res.status(409).json({ error: 'not_onboarded' });
+    const out = [];
+    out.push(messages.add({ userId: id, role: 'kiki', text: 'Next day', kind: 'system', meta: { daySeparator: 'Next day' } }));
+    const old = messages.pendingOffer(id);
+    if (old) messages.setMeta(old.id, { answered: 'superseded' });
+    const text = await nextDayMessage(user, pu.pair);
+    out.push(messages.add({ userId: id, role: 'kiki', text, meta: { voice: true, offer: 'call', answered: null } }));
+    res.json({ user: pu, messages: out });
+  } catch (e) {
+    next(e);
+  }
 });
 
 export default router;
