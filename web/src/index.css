@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-[#D1D7DB] text-wa-ink antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Subtle WhatsApp-style doodle texture on the chat wallpaper, drawn with CSS only. */
+.chat-wallpaper {
+  background-color: #ece5dd;
+  background-image: radial-gradient(rgba(0, 0, 0, 0.035) 1px, transparent 1px),
+    radial-gradient(rgba(0, 0, 0, 0.025) 1px, transparent 1px);
+  background-size: 22px 22px, 22px 22px;
+  background-position: 0 0, 11px 11px;
+}
+
+/* Keep controls clear of the iPhone home bar / notch (viewport-fit=cover). */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}

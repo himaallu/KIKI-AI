@@ -47,7 +47,7 @@ KIKI is a voice-first AI friend that calls you to practise speaking a new langua
 5. Call ends → recap card (phrases used) + updated "My words" list + language dial moves up.
 6. Guardrails work: blocked topics are redirected; self-harm mentions show the Tele-MANAS helpline.
 
-**Language pairs (prototype):** Hindi → English (main demo), Tamil → Hindi, Hindi → Kannada.
+**Language pairs (prototype):** Hindi → English (main demo), Tamil → Hindi, Hindi → Kannada, English → Hindi (added on request).
 
 **Out of scope:** real WhatsApp integration, payments, login, real scheduling/push notifications, multi-user auth.
 

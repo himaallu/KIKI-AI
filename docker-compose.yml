@@ -1,0 +1,29 @@
+services:
+  app:
+    build: .
+    ports:
+      - "${PORT:-3000}:3000"
+    # Every variable is optional. Compose fills these in from a .env file next to this
+    # file if there is one; with no .env the app starts in demo mode with browser voice.
+    # (Works on every Compose version, unlike `env_file: required: false`.)
+    environment:
+      PORT: "3000"
+      DATA_DIR: /data
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-}
+      LLM_DAILY_LIMIT: ${LLM_DAILY_LIMIT:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-}
+      SILENCE_END_MS: ${SILENCE_END_MS:-}
+      STT_MIN_CONFIDENCE: ${STT_MIN_CONFIDENCE:-}
+      MAX_CALL_SECONDS: ${MAX_CALL_SECONDS:-}
+    volumes:
+      - kiki-data:/data
+    restart: unless-stopped
+
+volumes:
+  kiki-data:
