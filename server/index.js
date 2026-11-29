@@ -47,5 +47,5 @@ app.listen(config.port, () => {
   console.log(`KIKI listening on http://localhost:${config.port}`);
   console.log(`  db:  ${dbPath}`);
   console.log(`  llm: ${s.llm === 'not_set' ? 'LLM key not set → demo mode' : `${s.llm} (${s.llmModel})${config.llm.dailyLimit ? `, daily limit ${config.llm.dailyLimit}` : ''}`}`);
-  console.log(`  voice: ${s.stt === 'sarvam' ? 'Sarvam' : 'browser (SARVAM_API_KEY key not set)'}`);
+  console.log(`  voice: browser${s.sarvamKeySet ? ' (SARVAM_API_KEY is set, but Sarvam voice is not built yet)' : ' (SARVAM_API_KEY key not set)'}`);
 });

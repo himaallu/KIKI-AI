@@ -13,7 +13,9 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 function read(name) {
   let v = process.env[name];
   if (v == null) return '';
-  v = String(v).replace(/\s+#.*$/, '').trim();
+  // Drop inline comments, including a whole value that is just a comment ("LLM_MODEL=  # …"
+  // reaches the app as "# …" through Docker Compose).
+  v = String(v).replace(/(^|\s+)#.*$/, '').trim();
   if (!v || /^your_.*_here$/i.test(v)) return '';
   return v;
 }
@@ -52,11 +54,15 @@ function modelFor(provider) {
   return m;
 }
 
-// Use LLM_PROVIDER if given; otherwise fall back to whichever provider has a key.
+// Use LLM_PROVIDER if it has a key; otherwise fall back to whichever provider has a key
+// (e.g. the template's LLM_PROVIDER=openai left in place with only GEMINI_API_KEY filled in).
 const requestedProvider = read('LLM_PROVIDER').toLowerCase();
-const provider = LLM_KEYS[requestedProvider] !== undefined
-  ? requestedProvider
-  : Object.keys(LLM_KEYS).find((p) => LLM_KEYS[p]) || '';
+const firstWithKey = Object.keys(LLM_KEYS).find((p) => LLM_KEYS[p]) || '';
+let provider = LLM_KEYS[requestedProvider] !== undefined ? requestedProvider : firstWithKey;
+if (provider && !LLM_KEYS[provider] && firstWithKey) {
+  console.warn(`LLM_PROVIDER=${provider} has no key; using ${firstWithKey}, which does.`);
+  provider = firstWithKey;
+}
 const llmEnabled = Boolean(provider && LLM_KEYS[provider]);
 
 const sarvamKey = read('SARVAM_API_KEY');
@@ -96,8 +102,10 @@ export function featureStatus() {
   return {
     llm: config.llm.enabled ? config.llm.provider : 'not_set',
     llmModel: config.llm.enabled ? config.llm.model : null,
-    stt: config.sarvam.enabled ? 'sarvam' : 'browser',
-    tts: config.sarvam.enabled ? 'sarvam' : 'browser',
+    // Sarvam speech isn't built in this prototype yet: the browser's speech is always used.
+    stt: 'browser',
+    tts: 'browser',
+    sarvamKeySet: config.sarvam.enabled,
     demoMode: !config.llm.enabled,
     behaviour: { ...config.behaviour },
   };

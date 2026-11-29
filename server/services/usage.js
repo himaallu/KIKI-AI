@@ -81,9 +81,17 @@ export function usageSummary() {
     dailyLimit,
     today,
     remainingToday: dailyLimit ? Math.max(0, dailyLimit - today.requests) : null,
+    limitReached: dailyLimitReached(),
     allTime: { ...allTime, requests: allTime.requests || 0, inputTokens: allTime.inputTokens || 0, outputTokens: allTime.outputTokens || 0 },
     recentDays,
     resetsAt: nextPacificMidnight(),
     lastRateLimitedAt,
   };
+}
+
+// True when Kiki's own count today has reached LLM_DAILY_LIMIT: she then runs the demo script
+// until the daily reset instead of using up the key (important on a public live link).
+export function dailyLimitReached() {
+  const { enabled, provider, model, dailyLimit } = config.llm;
+  return Boolean(enabled && dailyLimit && todayCount(provider, model) >= dailyLimit);
 }

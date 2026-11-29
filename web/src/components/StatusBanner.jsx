@@ -7,13 +7,15 @@ export function bannerMessages(status, error, usage) {
   if (!status) return [];
   const out = [];
   if (status.llm === 'not_set') out.push({ tone: 'info', text: 'Demo mode — LLM key not set' });
-  if (status.stt === 'browser' || status.tts === 'browser') {
+  if (!status.sarvamKeySet) {
     out.push({ tone: 'info', text: 'Browser voice in use — SARVAM_API_KEY key not set' });
   }
   if (usage?.enabled) {
     const name = PROVIDER_NAME[usage.provider] || 'AI';
     const limitedToday = usage.today?.rateLimited > 0;
-    if (limitedToday || usage.remainingToday === 0) {
+    if (usage.limitReached) {
+      out.push({ tone: 'warn', text: `${name} daily limit reached — Kiki uses the demo script until it resets` });
+    } else if (limitedToday || usage.remainingToday === 0) {
       out.push({ tone: 'error', text: `${name} daily quota used up — calls end early until it resets` });
     } else if (usage.remainingToday != null && usage.remainingToday <= 20) {
       out.push({ tone: 'warn', text: `${name}: only ${usage.remainingToday} requests left today` });

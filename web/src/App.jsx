@@ -3,6 +3,7 @@ import { api } from './api.js';
 import ChatScreen from './screens/ChatScreen.jsx';
 import CallScreen from './screens/CallScreen.jsx';
 import WordsScreen from './screens/WordsScreen.jsx';
+import SettingsScreen from './screens/SettingsScreen.jsx';
 import RecapCard from './screens/RecapCard.jsx';
 import Toast from './components/Toast.jsx';
 import * as player from './voice/player.js';
@@ -34,6 +35,8 @@ export default function App() {
   const [inCall, setInCall] = useState(false);
   const [usage, setUsage] = useState(null);
   const [wordsOpen, setWordsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [voicePickerRequest, setVoicePickerRequest] = useState(0);
   const [recapSheet, setRecapSheet] = useState(null);
   const [appToast, setAppToast] = useState(null);
   const refreshUsage = useCallback(() => api.usage().then(setUsage).catch(() => {}), []);
@@ -133,6 +136,8 @@ export default function App() {
           setInCall(true);
         }}
         onOpenWords={() => setWordsOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        voicePickerRequest={voicePickerRequest}
         onNextDay={async () => {
           const res = await api.nextDay(user.id);
           setMessages((m) => {
@@ -178,6 +183,18 @@ export default function App() {
         </div>
       )}
       {wordsOpen && user && <WordsScreen user={user} onClose={() => setWordsOpen(false)} />}
+      {settingsOpen && user && (
+        <SettingsScreen
+          user={user}
+          onClose={() => setSettingsOpen(false)}
+          onUserChange={setUser}
+          onOpenVoice={() => {
+            setSettingsOpen(false);
+            setVoicePickerRequest((n) => n + 1);
+          }}
+          onReset={reset}
+        />
+      )}
       {!inCall && <Toast message={appToast} />}
     </div>
   );

@@ -21,3 +21,11 @@ body {
   background-size: 22px 22px, 22px 22px;
   background-position: 0 0, 11px 11px;
 }
+
+/* Keep controls clear of the iPhone home bar / notch (viewport-fit=cover). */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}

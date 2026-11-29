@@ -1,0 +1,22 @@
+# Render Blueprint: deploys the same Docker image as `docker compose up` as a public HTTPS
+# web service (HTTPS is required for the microphone). See docs/DEPLOY.md.
+services:
+  - type: web
+    name: kiki
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/status
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATA_DIR
+        value: /data
+      - key: LLM_PROVIDER
+        value: gemini
+      # Entered in the Render dashboard, never committed. Leave empty for a keyless demo-mode link.
+      - key: GEMINI_API_KEY
+        sync: false
+      # Protects your quota on a public link: when Kiki's count reaches this many requests
+      # today she switches to the demo script until the daily reset (midnight Pacific).
+      - key: LLM_DAILY_LIMIT
+        sync: false

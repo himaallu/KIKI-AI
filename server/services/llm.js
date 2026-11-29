@@ -2,7 +2,7 @@
 // generateJSON() asks for a JSON object, parses it (one retry on bad JSON, as in the plan),
 // and counts every request in llm_usage.
 import { config } from '../config.js';
-import { recordRequest } from './usage.js';
+import { recordRequest, dailyLimitReached } from './usage.js';
 
 const TIMEOUT_MS = 15000;
 
@@ -163,6 +163,7 @@ export function parseJsonLoose(text) {
  */
 export async function generateJSON({ system, messages, schema, purpose, maxTokens = 400, temperature = config.llm.temperature }) {
   if (!config.llm.enabled) throw new LlmError('LLM key not set');
+  if (dailyLimitReached()) throw new LlmError('LLM_DAILY_LIMIT reached', { rateLimited: true });
   const call = providers[config.llm.provider];
   let raw = '';
   for (let attempt = 1; attempt <= 2; attempt++) {

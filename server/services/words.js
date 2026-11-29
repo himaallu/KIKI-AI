@@ -55,8 +55,8 @@ export function applyTurnWords(userId, lang, usedRaw, introducedRaw) {
 }
 
 // GET /api/words shape: both lists with counts.
-export function wordLists(userId) {
-  const rows = words.list(userId).map((r) => ({ word: r.word, lang: r.lang, correctUses: r.correct_uses, firstSeen: r.first_seen }));
+export function wordLists(userId, lang = null) {
+  const rows = words.list(userId).filter((r) => !lang || r.lang === lang).map((r) => ({ word: r.word, lang: r.lang, correctUses: r.correct_uses, firstSeen: r.first_seen }));
   const canSay = rows.filter((r) => r.correctUses >= CAN_SAY_AT);
   const understands = rows.filter((r) => r.correctUses < CAN_SAY_AT);
   return { understands, canSay, counts: { understands: understands.length, canSay: canSay.length }, canSayAt: CAN_SAY_AT };

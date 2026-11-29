@@ -69,12 +69,16 @@ function useElapsed(running) {
   return ms;
 }
 
-export default function ChatScreen({ status, statusError, usage, user, messages, pending, onSend, onReset, onStartCall, onOpenWords, onNextDay }) {
+export default function ChatScreen({ status, statusError, usage, user, messages, pending, onSend, onReset, onStartCall, onOpenWords, onNextDay, onOpenSettings, voicePickerRequest }) {
   const { playingId, progress } = usePlayer();
   const [toast, setToast] = useState(null);
   const [recording, setRecording] = useState(false);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
+  // Settings → "Choose voice" opens the picker here.
+  useEffect(() => {
+    if (voicePickerRequest) setVoicePickerOpen(true);
+  }, [voicePickerRequest]);
   const [helpline, setHelpline] = useState(null);
   const [interim, setInterim] = useState('');
   const [micLang, setMicLang] = useState(() => store.get('kiki_mic_lang', null));
@@ -221,6 +225,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
         onCall={user?.step === 'ready' ? () => onStartCall?.() : undefined}
         menu={[
           ...(user?.step === 'ready' ? [{ label: 'My words', onClick: () => onOpenWords?.() }] : []),
+          { label: 'Settings', onClick: () => onOpenSettings?.() },
           { label: 'Kiki’s voice', onClick: () => setVoicePickerOpen(true) },
           ...(status?.llm && status.llm !== 'not_set'
             ? [{ label: `${{ gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Claude' }[status.llm] || 'AI'} usage`, onClick: () => setUsageOpen(true) }]
@@ -282,7 +287,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
         <QuickReplies label={chips.label} options={chips.options} onPick={chips.pick} disabled={pending} />
       )}
 
-      <footer className="flex items-center gap-2 bg-[#F0F2F5] px-3 py-2" data-noautoplay="">
+      <footer className="flex items-center gap-2 bg-[#F0F2F5] px-3 pt-2 pb-safe" data-noautoplay="">
         <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full bg-white px-3">
           {recording ? (
             <>

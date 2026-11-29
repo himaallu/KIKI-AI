@@ -391,7 +391,7 @@ export default function CallScreen({ user, onEnded }) {
       )}
 
       {/* Top: who + timer + dial */}
-      <div className="flex flex-col items-center gap-1 px-6 pt-8">
+      <div className="flex flex-col items-center gap-1 px-6 pt-8" style={{ paddingTop: 'max(2rem, env(safe-area-inset-top))' }}>
         <div className="flex items-center gap-1.5 text-xs text-white/70">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
             <path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Z" />
@@ -465,7 +465,7 @@ export default function CallScreen({ user, onEnded }) {
       )}
 
       {/* Controls */}
-      <div className="flex flex-col items-center gap-3 px-6 pb-8">
+      <div className="flex flex-col items-center gap-3 px-6 pb-8" style={{ paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}>
         {phase === 'listening' && interim && (
           <button
             type="button"

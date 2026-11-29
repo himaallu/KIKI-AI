@@ -2,6 +2,7 @@
 import { config } from '../config.js';
 import { messages, memory, words } from '../db.js';
 import { generateJSON } from './llm.js';
+import { dailyLimitReached } from './usage.js';
 import { demoLine } from './demoScript.js';
 import { PAIRS } from './languages.js';
 import { buildKikiPrompt, greetingInstruction, KIKI_SCHEMA, ONBOARDING_PROMPT, ONBOARDING_SCHEMA } from '../prompts/kiki.js';
@@ -77,7 +78,8 @@ async function askLlm({ user, callId, dial, purpose, extraUserLine }) {
   }
 }
 
-export const demoMode = () => !config.llm.enabled;
+// Demo script when there's no key, or when today's LLM_DAILY_LIMIT has been reached.
+export const demoMode = () => !config.llm.enabled || dailyLimitReached();
 
 // ---- Per-call dial (plan §7.3): lowered by 10 for the rest of the call when the person is
 // struggling. Kept in memory only; the saved dial is untouched.
