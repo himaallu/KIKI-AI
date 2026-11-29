@@ -160,7 +160,9 @@ export default function ChatScreen({ status, statusError, user, messages, pendin
         showToast(
           reason === 'blocked'
             ? 'Your browser blocked Kiki’s voice. Tap ▶ on the voice note to play it.'
-            : 'Couldn’t play Kiki’s voice note. Tap ▶ to try again, or read the text.',
+            : reason === 'engine_stuck'
+              ? 'Chrome’s speech engine is stuck. Quit Chrome completely (Cmd+Q on Mac), reopen it and try again.'
+              : 'Couldn’t play Kiki’s voice note. Tap ▶ to try again, or read the text.',
         ),
       ),
     [showToast],

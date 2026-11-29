@@ -165,7 +165,11 @@ function speakItem(item, attempt, candidates) {
       progress = Math.max(progress, Math.min(0.99, e.charIndex / item.text.length));
     }
   };
-  utter.onend = () => mine() && finish();
+  utter.onend = () => {
+    if (!mine()) return;
+    log(`note ${item.id} finished (${describe(voice)}, start detected by ${current.startedBy || 'nothing'})`);
+    finish();
+  };
   utter.onerror = (e) => {
     if (!mine()) return;
     log(`speech error "${e.error}" with ${describe(voice)}`);
@@ -175,7 +179,13 @@ function speakItem(item, attempt, candidates) {
   };
 
   clearInterval(poll);
-  poll = setInterval(() => synth.speaking && !synth.paused && markStarted('speaking-flag'), 100);
+  // Chrome's speech queue is shared by the whole browser, so `speaking` can already be true
+  // because of a stuck note from another tab or an earlier visit. Only trust the flag if it
+  // was off just before we spoke.
+  const busyBefore = synth.speaking || synth.pending;
+  current.busyBefore = busyBefore;
+  if (busyBefore) log(`engine still busy before note ${item.id} (${engineState()}); if Kiki stays silent, quit Chrome fully (Cmd+Q) and reopen it`);
+  else poll = setInterval(() => synth.speaking && !synth.paused && markStarted('speaking-flag'), 100);
   clearTimeout(watchdog);
   watchdog = setTimeout(() => {
     if (!mine() || current.startedAt) return;
@@ -192,26 +202,35 @@ function speakItem(item, attempt, candidates) {
 function retry(item, attempt, candidates, utter) {
   clearTimers();
   keepAlive.delete(utter);
+  const engineStuck = current?.busyBefore;
   current = { ...current, utter: null }; // ignore late events from the abandoned utterance
-  if (attempt + 1 >= candidates.length) return fail(item, 'stuck');
+  if (attempt + 1 >= candidates.length) return fail(item, engineStuck ? 'engine_stuck' : 'stuck');
   synth.cancel();
   setTimeout(() => speakItem(item, attempt + 1, candidates), 400);
 }
 
+let starting = false;
 function playNext() {
-  if (!synth || current || !queue.length) return;
+  if (!synth || current || starting || !queue.length) return;
   if (!voices.length) loadVoices();
-  const item = queue.shift();
-  speakItem(item, 0, voiceCandidates(item.text));
+  // Always clear Chrome's shared queue first (a stuck note elsewhere would block ours),
+  // then wait a moment: Chrome ignores speak() straight after cancel().
+  starting = true;
+  synth.cancel();
+  setTimeout(() => {
+    starting = false;
+    if (current || !queue.length) return;
+    const item = queue.shift();
+    speakItem(item, 0, voiceCandidates(item.text));
+  }, 250);
 }
 
 // Play one or more voice notes in order (replaces anything already playing).
 export function play(items) {
   if (!synth) return;
-  const wasBusy = stop();
+  stop();
   queue = (Array.isArray(items) ? items : [items]).filter((i) => i?.text);
-  // Chrome ignores speak() straight after cancel(): give it a moment.
-  setTimeout(playNext, wasBusy ? 300 : 30);
+  playNext();
 }
 
 // Returns true if something had to be cancelled.
