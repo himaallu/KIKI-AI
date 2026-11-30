@@ -247,4 +247,25 @@ export const firstRunSay = {
   askTime: (pair) => L[motherOf(pair)].askTime,
   timeSet: (pair, hhmm) => L[motherOf(pair)].timeSet(sayTime(hhmm, motherOf(pair))),
   timeSkip: (pair) => L[motherOf(pair)].timeSkip,
+  // Once they've picked a language, Kiki tells them a little about herself (same persona as on calls).
+  kikiIntro: (pair) => INTRO_ME[motherOf(pair)](PAIRS[pair].target),
+  askGoalAfterIntro: (pair) => ASK_GOAL_AFTER_INTRO[motherOf(pair)](PAIRS[pair].target),
+};
+
+const INTRO_ME = {
+  Hindi: (target) =>
+    `${target}, wah! Waise pehle mere baare mein thoda sun lo. Main Kiki hoon, 24 saal ki, Pune se. Ek chhote se design studio mein kaam karti hoon, ` +
+    'aur ghar pe meri ek bahut lazy billi hai, Biscuit. Cutting chai, purane gaane aur pani puri, bas yahi meri life hai, haha! Aur haan, khana main bahut bura banati hoon.',
+  Tamil: (target) =>
+    `${target}, super! Mudhalla ennai pathi konjam sollaren. Naan Kiki, 24 vayasu, Pune-la irukken. Oru chinna design studio-la velai seiyren, ` +
+    'veetla Biscuit-nu oru romba lazy poonai irukku. Cutting chai, pazhaya Bollywood paattu, pani puri, idhu dhaan en life, haha! Aana samaiyal mattum enakku varave varadhu.',
+  English: (target) =>
+    `${target}, how lovely! Let me tell you a little about me first. I'm Kiki, 24, from Pune. I work at a small design studio, ` +
+    "and I live with a very lazy cat called Biscuit. Cutting chai, old Bollywood songs and pani puri, that's my whole personality, haha! And I'm a terrible cook.",
+};
+
+const ASK_GOAL_AFTER_INTRO = {
+  Hindi: (target) => `Ab tumhari baari! ${target} kyun seekhni hai? Job, travel, ya dosto ke liye?`,
+  Tamil: (target) => `Ippo unga turn! ${target} yen kathukkanum? Job, travel, illa friends-ku?`,
+  English: (target) => `Now your turn! Why do you want to learn ${target}? Work, travel, or family?`,
 };

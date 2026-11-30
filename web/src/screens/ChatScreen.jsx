@@ -121,14 +121,14 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
-  // Mic language: what the user picked; otherwise Indian English when English is part of their
-  // pair (it keeps English speech in English letters and copes with Hinglish), else their mother
-  // tongue; Hindi before onboarding.
+  // Mic language: what the user picked; otherwise:
+  // during setup, before the language is known, Hindi. After setup, like on calls: the mother
+  // tongue at a low dial, the new language once Kiki speaks mostly that.
   const defaultLang =
     user?.step === 'level' && user?.targetCode
       ? user.targetCode // the level check is spoken in the language being learned
-      : user?.motherCode === 'en-IN' || user?.targetCode === 'en-IN'
-        ? 'en-IN'
+      : user?.step === 'ready' && user?.targetCode && (user.dial ?? 20) > 40
+        ? user.targetCode
         : user?.motherCode || 'hi-IN';
   const lang = micLang || defaultLang;
   const langInfo = MIC_LANGS.find((l) => l.code === lang) || MIC_LANGS[0];

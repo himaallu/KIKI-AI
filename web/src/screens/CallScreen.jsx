@@ -28,13 +28,16 @@ const EASY_QUESTION = {
   'en-hi': 'Aaj chai pi? Did you have chai today?',
 };
 
-// Browser recognition can only listen for one language at a time. When English is part of
-// the pair, Indian-English recognition copes best with mixed speech; otherwise use the
-// language being practised.
-function listenLangs(user) {
-  const first = user.motherCode === 'en-IN' || user.targetCode === 'en-IN' ? 'en-IN' : user.targetCode;
-  return [...new Set([first, user.targetCode, user.motherCode].filter(Boolean))];
+// Browser recognition can only listen for one language at a time. At a low dial people mostly
+// speak their own language (a Hindi speaker at 20% English talks Hindi with a few English words),
+// so listen in the mother tongue; once Kiki speaks mostly the new language, listen in that.
+// Hindi recognition still writes English words (in Devanagari), and Kiki understands both.
+export function listenLangs(user) {
+  const first = (user.dial ?? 20) <= 40 ? user.motherCode : user.targetCode;
+  return [...new Set([first, user.motherCode, user.targetCode].filter(Boolean))];
 }
+
+const LANG_NAMES = { 'hi-IN': 'Hindi', 'en-IN': 'English', 'ta-IN': 'Tamil', 'kn-IN': 'Kannada' };
 
 function clock(sec) {
   return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
@@ -299,6 +302,13 @@ export default function CallScreen({ user, onEnded }) {
         if (typeof res.dial === 'number') setDial(res.dial);
         if (res.struggling) {
           addCaption({ id: `d-${Date.now()}`, role: 'system', text: `Kiki will use a bit more ${user.mother_tongue} for the rest of this call.` });
+        }
+        // Not understood: try the other language next time (often they switched languages).
+        if (res.noise && langs.length > 1) {
+          const next = langs[(langs.indexOf(langRef.current) + 1) % langs.length];
+          langRef.current = next;
+          setLang(next);
+          addCaption({ id: `l-${Date.now()}`, role: 'system', text: `Kiki is now listening for ${LANG_NAMES[next] || next}. Tap the language button to change it.` });
         }
         showUnlocked(res.unlocked);
         setSuggestion(res.suggestion || null);

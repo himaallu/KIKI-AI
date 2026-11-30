@@ -74,12 +74,15 @@ function goalReask(user, newName) {
 // After the language/goal answers, ask for what's still missing, or move on to the level check.
 function nextOnboardingReplies(user, out, goalPhrase = null) {
   const pair = publicUser(user).pair;
+  // The first time they've picked a language, Kiki introduces herself (once).
+  const introduce = Boolean(pair) && !messages.listChat(user.id).some((m) => m.meta?.kikiIntro);
+  if (introduce) out.push(kikiSays(user.id, firstRunSay.kikiIntro(pair), { kikiIntro: true }));
   if (!pair) {
     users.update(user.id, { onboarding_step: 'language' });
     out.push(kikiSays(user.id, NOT_UNDERSTOOD, { chips: 'language' }));
   } else if (!user.goal) {
     users.update(user.id, { onboarding_step: 'goal' });
-    out.push(kikiSays(user.id, say.askGoal(pair)));
+    out.push(kikiSays(user.id, introduce ? firstRunSay.askGoalAfterIntro(pair) : say.askGoal(pair), { chips: 'goal' }));
   } else {
     users.update(user.id, { onboarding_step: 'level' });
     const goal = goalByLabel(user.goal) || (goalPhrase ? { phrase: { hi: goalPhrase, ta: goalPhrase, en: goalPhrase.toLowerCase() } } : null);
@@ -278,9 +281,20 @@ router.post('/', wrap(async (req, res) => {
 
 // ---- One turn of a call ----
 // Fixed lines for noise / mishearing (plan §7.2 step 2).
+// The mic switches language after a miss, so Kiki invites them to use whichever is easier.
 const NOISE = {
-  retry: 'Thoda shor hai, ek baar phir bolna?',
-  switch: 'Lagta hai jagah noisy hai. Chalo, voice note bhej do, main sun lungi.',
+  Hindi: {
+    retry: 'Sorry, theek se samajh nahi aaya. Ek baar phir bolna? Hindi ya English, jo aasaan lage.',
+    switch: 'Awaaz saaf nahi aa rahi. Chalo, voice note bhej do, main sun lungi.',
+  },
+  Tamil: {
+    retry: 'Sorry, sariya puriyala. Innoru dhadava sollunga? Tamil-la kooda sollalam.',
+    switch: 'Sound clear-a illa. Voice note anuppunga, naan kekkaren.',
+  },
+  English: {
+    retry: "Sorry, I didn't quite catch that. Say it once more? English or Hindi, whatever's easier.",
+    switch: "I can't hear you clearly. Send me a voice note instead, I'll listen.",
+  },
 };
 // Kiki messages that don't move the demo script forward.
 const SPECIAL = new Set(['noise', 'blocked', 'crisis', 'prompt']);
@@ -311,11 +325,16 @@ async function callTurn(req, res, user) {
   if (typeof prompted === 'string' && prompted.trim()) say(prompted.trim().slice(0, 300), { special: 'prompt' });
 
   // ---- 1. Noise / mishearing check ----
-  if (noise || transcript.length < 2 || (confidence !== null && confidence < config.behaviour.sttMinConfidence)) {
+  // A low-confidence sentence of 3+ words still goes to the AI: it can work out misheard words
+  // (often it's just the other language), which beats asking again.
+  const words = transcript.split(/\s+/).filter(Boolean).length;
+  const lowConfidence = confidence !== null && confidence < config.behaviour.sttMinConfidence;
+  if (noise || transcript.length < 2 || (lowConfidence && words < 3)) {
     calls.addNoiseFailure(call.id);
     const lastKiki = [...history()].reverse().find((m) => m.role === 'kiki');
     const second = lastKiki?.meta?.special === 'noise';
-    const kiki = say(second ? NOISE.switch : NOISE.retry, { special: 'noise', heard: transcript || null, confidence });
+    const lines = NOISE[user.mother_tongue] || NOISE.Hindi;
+    const kiki = say(second ? lines.switch : lines.retry, { special: 'noise', heard: transcript || null, confidence });
     return respond(kiki, { action: second ? 'switch_to_voice_note' : null, noise: true });
   }
 

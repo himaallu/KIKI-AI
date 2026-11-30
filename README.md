@@ -23,7 +23,7 @@ The real product lives on WhatsApp. This prototype is a mobile web app styled li
 ## The core flow
 
 1. Open the app: a WhatsApp-style chat. Kiki introduces herself in two short voice notes (*"No scores, no judging, bas baatein!"*) and asks your name.
-2. **Answer by voice or by typing.** Hold the mic, speak, let go, or type (handy for names). If Kiki didn't understand, she asks again in one short line instead of guessing. Kiki asks which language you want to speak and why, then does a **quick level check** (*"tell me about your day in English, as much as you can"*): how much of the new language you use sets the starting dial (10–40%). Then she asks **when to call you every day**. Quick-reply buttons are a backup for each step.
+2. **Answer by voice or by typing.** Hold the mic, speak, let go, or type (handy for names). If Kiki didn't understand, she asks again in one short line instead of guessing. Kiki asks which language you want to speak, tells you a little about herself (24, from Pune, a lazy cat called Biscuit…), asks why you're learning, then does a **quick level check** (*"tell me about your day in English, as much as you can"*): how much of the new language you use sets the starting dial (10–40%). Then she asks **when to call you every day**. Quick-reply buttons are a backup for each step.
 3. Kiki asks *"Shall I call you now? Bas 5 minute."* The call starts only when you say **Yes**. Later she **calls you**: an incoming-call screen rings at your daily time (while the app is open) and on "Simulate next day".
 4. **Live voice call.** Kiki speaks first, then just talk; when you pause, she replies and always follows up with a question about what you said. She mixes your mother tongue with the new language and recasts mistakes: *"Today I go to office and boss was angry"* → *"Oh no, **you went to the office and your boss was angry**? Kyun, kya hua?"*
 5. **After the call:** a recap card (what you said, new words), your **My words** list, and the **language dial** moving up (20% → 30% English) when you used enough words.
@@ -99,7 +99,7 @@ Every variable is optional. Placeholder values copied unchanged from `.env.examp
 | `GEMINI_TTS_MODEL` / `GEMINI_TTS_VOICE` | `gemini-3.8-flash-lite-tts` / `Sulafat` | Gemini voice settings (with `TTS_PROVIDER=gemini`) |
 | `GEMINI_TTS_RPM` | `3` | Gemini voice requests per minute (the free tier's limit; raise it with billing on) |
 | `SILENCE_END_MS` | `1500` | Silence that ends your turn on a call (longer automatically for unfinished sentences) |
-| `STT_MIN_CONFIDENCE` | `0.6` | Below this recognition confidence Kiki asks you to repeat ("Thoda shor hai…") |
+| `STT_MIN_CONFIDENCE` | `0.6` | Very short answers (1–2 words) below this recognition confidence get a one-line "say that again?"; longer sentences always go to Kiki |
 | `MAX_CALL_SECONDS` | `600` | Calls end automatically after this |
 | `ADMIN_PASSWORD` | *(blank)* | Password for the admin dashboard at `/admin`. Set it before sharing a live link |
 
