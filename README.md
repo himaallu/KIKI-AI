@@ -8,7 +8,7 @@ The real product lives on WhatsApp. This prototype is a mobile web app styled li
 
 | | |
 | --- | --- |
-| 🎬 Demo video | _add the YouTube link here_ |
+| 🎬 Demo video | [youtu.be/gpqJM2txqNc](https://youtu.be/gpqJM2txqNc) |
 | 🌐 Live link | _add the Render link here_ (see [docs/DEPLOY.md](docs/DEPLOY.md)) |
 | 🗂️ Plan | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) |
 
