@@ -13,12 +13,17 @@ services:
         value: /data
       - key: LLM_PROVIDER
         value: gemini
-      # Entered in the Render dashboard, never committed. Leave empty for a keyless demo-mode link.
+      # Secrets are entered in the Render dashboard, never committed.
+      # Leave GEMINI_API_KEY empty for a keyless demo-mode link.
       - key: GEMINI_API_KEY
+        sync: false
+      # Kiki's natural Indian voice (Sarvam). Without it the browser's voice is used.
+      - key: SARVAM_API_KEY
         sync: false
       # Protects your quota on a public link: when Kiki's count reaches this many requests
       # today she switches to the demo script until the daily reset (midnight Pacific).
-      - key: ADMIN_PASSWORD
-        sync: false
       - key: LLM_DAILY_LIMIT
+        sync: false
+      # Password for the admin dashboard at /admin.
+      - key: ADMIN_PASSWORD
         sync: false
