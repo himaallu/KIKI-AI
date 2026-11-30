@@ -9,7 +9,7 @@ The real product lives on WhatsApp. This prototype is a mobile web app styled li
 | | |
 | --- | --- |
 | 🎬 Demo video | [youtu.be/gpqJM2txqNc](https://youtu.be/gpqJM2txqNc) |
-| 🌐 Live link | _add the Render link here_ (see [docs/DEPLOY.md](docs/DEPLOY.md)) |
+| 🌐 Live link | [kiki-uldl.onrender.com](https://kiki-uldl.onrender.com) (open in Chrome, allow the microphone; the first load can take up to a minute if it was asleep) |
 | 🗂️ Plan | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) |
 
 | Onboarding by voice | Live call with gentle corrections | Recap after the call |
