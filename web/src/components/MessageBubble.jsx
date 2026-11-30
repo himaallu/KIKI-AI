@@ -59,7 +59,7 @@ function CallOffer({ message, live, onAnswer }) {
   );
 }
 
-export default function MessageBubble({ message, playing, progress, onPlay, liveOfferId, onAnswerOffer, onOpenWords }) {
+export default function MessageBubble({ message, playing, playbackLabel, progress, onPlay, liveOfferId, onAnswerOffer, onOpenWords }) {
   if (message.meta?.daySeparator) {
     return (
       <div className="my-2 w-fit self-center rounded-md bg-white/90 px-3 py-1 text-xs text-wa-muted shadow-sm">{message.meta.daySeparator}</div>
@@ -140,6 +140,7 @@ export default function MessageBubble({ message, playing, progress, onPlay, live
           <Waveform seed={message.id} progress={playing ? progress : 0} tone={mine ? 'me' : 'kiki'} />
           <div className="mt-0.5 flex justify-between text-[11px] text-wa-muted">
             <span>{duration(ms)}</span>
+            {playing && <span>{playbackLabel}</span>}
           </div>
         </div>
         {!mine && (

@@ -84,6 +84,11 @@ export const config = {
     dailyLimit: num('LLM_DAILY_LIMIT', null),
   },
 
+  elevenlabs: {
+    apiKey: read('ELEVENLABS_API_KEY'),
+    voiceId: read('ELEVENLABS_VOICE_ID') || 'JBFqnCBsd6RMkjVDRZzb',
+    model: read('ELEVENLABS_MODEL') || null,
+  },
   sarvam: {
     enabled: Boolean(sarvamKey),
     apiKey: sarvamKey || null,
@@ -97,14 +102,20 @@ export const config = {
   },
 };
 
+export function speechProvider() {
+  if (config.elevenlabs.apiKey) return 'elevenlabs';
+  return config.sarvam.enabled ? 'sarvam' : 'browser';
+}
+
 // Public, key-free summary used by GET /api/status.
 export function featureStatus() {
   return {
     llm: config.llm.enabled ? config.llm.provider : 'not_set',
     llmModel: config.llm.enabled ? config.llm.model : null,
-    // Sarvam speech isn't built in this prototype yet: the browser's speech is always used.
     stt: 'browser',
-    tts: 'browser',
+    tts: speechProvider(),
+    localHindiVoices: Boolean(process.env.KIKI_LOCAL_TTS_URL),
+    hindiDemoAudio: process.env.KIKI_HINDI_DEMO_AUDIO === '1',
     sarvamKeySet: config.sarvam.enabled,
     demoMode: !config.llm.enabled,
     behaviour: { ...config.behaviour },

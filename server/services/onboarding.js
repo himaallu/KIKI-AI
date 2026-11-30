@@ -149,7 +149,8 @@ export function isYes(text) {
 }
 
 export function isCallRequest(text) {
-  return has(text, ['call', 'phone', 'baat', 'कॉल', 'फोन', 'बात', 'கால்', 'பேசலாம்']);
+  return /\b(call me|start (?:a |the )?call|let.s call|can we call|call karo|call karein)\b|कॉल (करो|करें)|^call[.!?]?$/i.test(text);
+
 }
 
 // ---- What Kiki says (romanised so the browser's Indian-English voice reads it naturally) ----
@@ -191,7 +192,7 @@ function lines(pair) {
   return LINES.hi;
 }
 
-export const GREETING = "Hi! I'm Kiki. Which language do you want to speak, and why?";
+export const GREETING = "Hi, I’m Kiki. Which language would you like to practise? You can tell me in a voice note.";
 export const NOT_HEARD = 'Kuch suna nahi! Mic ko daba ke rakho aur bolo.';
 export const NOT_UNDERSTOOD =
   "Sorry, samajh nahi aaya. Which language do you want to speak — English, Hindi ya Kannada? Neeche button bhi hai.";

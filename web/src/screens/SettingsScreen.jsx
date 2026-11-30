@@ -49,6 +49,11 @@ export default function SettingsScreen({ user, onClose, onUserChange, onOpenVoic
       </header>
 
       <div className="flex-1 space-y-2 overflow-y-auto py-2 pb-safe">
+        <Row title="Explain things in">
+          <select aria-label="Explanation language" disabled={saving} value={user.explanation_language || 'English'} onChange={e => save({explanationLanguage: e.target.value})}>
+            <option>English</option><option>Hindi</option>
+          </select>
+        </Row>
         <Row title="Language" hint="Your mother tongue → the language you practise. Changing what you practise restarts the dial at 20%.">
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Language pair">
             {PAIRS.map((p) => {
@@ -73,6 +78,11 @@ export default function SettingsScreen({ user, onClose, onUserChange, onOpenVoic
           </div>
         </Row>
 
+        <Row title="Daily practice" hint="Kiki uses this for your practice invitation when you return.">
+          <select value={user.daily_minutes || ''} disabled={saving} onChange={e => save({ dailyMinutes: Number(e.target.value) })} aria-label="Daily practice minutes">
+            <option value="" disabled>Choose minutes</option>{[...new Set([5, 10, 15, 20, 30, user.daily_minutes].filter(Boolean))].sort((a,b) => a-b).map(n => <option key={n} value={n}>{n} minutes</option>)}
+          </select>
+        </Row>
         <Row title="Daily call time" hint="When Kiki should call you each day. Saved for later: this prototype doesn’t send reminders yet.">
           <div className="flex items-center gap-2">
             <input
@@ -87,7 +97,7 @@ export default function SettingsScreen({ user, onClose, onUserChange, onOpenVoic
           </div>
         </Row>
 
-        <Row title="Kiki’s voice" hint="Pick from the voices your browser offers.">
+        <Row title="Kiki’s voice" hint="Preview Kiki’s voice and choose a browser voice.">
           <button type="button" onClick={onOpenVoice} className="text-sm font-semibold text-wa-teal">
             Choose voice →
           </button>

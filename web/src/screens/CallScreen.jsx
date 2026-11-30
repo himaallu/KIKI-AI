@@ -2,6 +2,9 @@
 // Turn-taking: Kiki speaks first → mic opens → SILENCE_END_MS of silence ends your turn →
 // Kiki thinks → Kiki replies → mic reopens. The mic is never open while Kiki speaks.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { liveTranscript } from '../voice/realtimeStt.js';
+import { transcribeClip } from '../voice/cloudStt.js';
+import { speechUrl, playableNote } from '../voice/speechUrl.js';
 import { api } from '../api.js';
 import Avatar from '../components/Avatar.jsx';
 import LanguageDial from '../components/LanguageDial.jsx';
@@ -11,22 +14,7 @@ import { isAndroid, openMic } from '../voice/recorder.js';
 import { listenForTurn } from '../voice/turn.js';
 
 const LANG_LABEL = { 'hi-IN': 'हिंदी', 'en-IN': 'English', 'ta-IN': 'தமிழ்', 'kn-IN': 'ಕನ್ನಡ' };
-const TIME_UP_LINE = "Time's up for today! Kal phir baat karte hain. Bye!";
 const SILENCE_PROMPT_MS = 6000; // plan: no speech for 6 s → "take your time"; 12 s → easier question
-const FILLER_AFTER_MS = 2500; // Kiki says "Achha…" if the AI takes longer than this
-
-// Kiki's fixed lines on the call, in the mix each pair uses.
-const CALL_LINES = {
-  Hindi: { takeYourTime: 'Koi baat nahi, take your time.', fillers: ['Achha…', 'Hmm, achha…'] },
-  Tamil: { takeYourTime: 'Paravaillai, aaram se sollunga.', fillers: ['Seri…', 'Mm, seri…'] },
-  English: { takeYourTime: 'No rush, take your time. Aaram se.', fillers: ['Hmm, okay…', 'Achha, okay…'] },
-};
-const EASY_QUESTION = {
-  'hi-en': 'Did you have chai today?',
-  'ta-hi': 'Aaj chai piya? Haan ya na?',
-  'hi-kn': 'Coffee kudidra? Haudu or illa?',
-  'en-hi': 'Aaj chai pi? Did you have chai today?',
-};
 
 // Browser recognition can only listen for one language at a time. When English is part of
 // the pair, Indian-English recognition copes best with mixed speech; otherwise use the
@@ -103,7 +91,7 @@ function RoundButton({ label, onClick, active, danger, children, disabled }) {
   );
 }
 
-export default function CallScreen({ user, onEnded }) {
+export default function CallScreen({ user, onEnded, cloudVoice, localVoice, cloudMic }) {
   const [phase, setPhase] = useState('connecting'); // connecting | kiki | listening | thinking | muted | ending | error
   const [captions, setCaptions] = useState([]);
   const [captionsOn, setCaptionsOn] = useState(true);
@@ -124,7 +112,6 @@ export default function CallScreen({ user, onEnded }) {
     toastTimer.current = setTimeout(() => setUnlockToast(null), 3500);
   };
   const langs = listenLangs(user);
-  const lines = { ...(CALL_LINES[user.mother_tongue] || CALL_LINES.Hindi), easyQuestion: EASY_QUESTION[user.pair] || EASY_QUESTION['hi-en'] };
   const [helpline, setHelpline] = useState(null);
   const [lang, setLang] = useState(langs[0]);
 
@@ -167,18 +154,20 @@ export default function CallScreen({ user, onEnded }) {
   const endRef = useRef(endCall);
   endRef.current = endCall;
 
-  const kikiSays = async (msg) => {
+  const kikiSays = async (msg, prompt) => {
     setPhase('kiki');
-    await player.speak({ id: `call-${msg.id}`, text: msg.text });
+    const id = `call-${msg.id}`;
+    if (prompt) await player.speak({id,text:msg.text,audioUrl:cloudVoice && speechUrl(user.id,{prompt})});
+    else await player.speak(playableNote(user.id,msg,cloudVoice,localVoice,msg.timing,id));
   };
 
   // ---- The call loop ----
   useEffect(() => {
     const token = {};
     runToken.current = token;
-    const live = () => runToken.current === token;
+    const live = () => runToken.current === token && !endingRef.current;
     const run = async () => {
-      if (!browserSttSupported) {
+      if (!cloudMic && !browserSttSupported) {
         setError('Live calls need Google Chrome for now (the browser’s speech recognition).');
         setPhase('error');
         return;
@@ -186,7 +175,7 @@ export default function CallScreen({ user, onEnded }) {
       // Open the mic for the level meter + silence detection (not on Android: there the
       // browser's recognition needs the mic to itself).
       let mic = null;
-      if (!isAndroid && navigator.mediaDevices?.getUserMedia) {
+      if ((cloudMic || !isAndroid) && navigator.mediaDevices?.getUserMedia) {
         try {
           mic = await openMic();
         } catch (e) {
@@ -200,6 +189,11 @@ export default function CallScreen({ user, onEnded }) {
         }
       }
       if (!live()) return mic?.close();
+      if (cloudMic && !mic) {
+        setError('Could not open the microphone for ElevenLabs transcription.');
+        setPhase('error');
+        return;
+      }
       micRef.current = mic;
 
       let start;
@@ -212,6 +206,7 @@ export default function CallScreen({ user, onEnded }) {
       }
       if (!live()) return;
       callRef.current = { ...start, startedAtMs: Date.now() };
+      let lines = start.prompts;
       setDial(start.dial);
       setDemoMode(Boolean(start.demoMode));
       setSuggestion(start.suggestion || null);
@@ -222,7 +217,7 @@ export default function CallScreen({ user, onEnded }) {
       let pendingPrompts = []; // silence prompts Kiki said, saved with the next real turn
       while (live()) {
         if (timeUpRef.current) {
-          await kikiSays({ id: 'timeup', text: TIME_UP_LINE });
+          await kikiSays({ id: 'timeup', text: lines.timeUp }, 'timeUp');
           return endRef.current('time');
         }
         if (mutedRef.current) {
@@ -239,15 +234,19 @@ export default function CallScreen({ user, onEnded }) {
         const listener = listenForTurn({
           lang: langRef.current,
           mic: micRef.current,
+          useStt: !cloudMic,
+          record: cloudMic,
           silenceEndMs: start.silenceEndMs,
           onLevel: setLevel,
           onInterim: setInterim,
         });
+        const liveStt = cloudMic && micRef.current?.stream ? liveTranscript(micRef.current.stream, user.id, setInterim) : null;
         listenerRef.current = listener;
         // Silence handling: no sound at all for 6 s → a gentle prompt.
         const silenceTimer =
           silenceStage < 2 ? setTimeout(() => !listener.heard() && listener.abort('silence'), SILENCE_PROMPT_MS) : null;
         const turn = await listener.done;
+        const transcript = turn.heardSpeech && !turn.aborted && live() ? liveStt?.finish() : liveStt?.abort();
         clearTimeout(silenceTimer);
         listenerRef.current = null;
         setLevel(0);
@@ -262,8 +261,30 @@ export default function CallScreen({ user, onEnded }) {
           silenceStage += 1;
           pendingPrompts.push(line);
           addCaption({ id: `s-${Date.now()}`, role: 'kiki', text: line, recasts: [] });
-          await kikiSays({ id: `silence-${silenceStage}`, text: line });
+          await kikiSays({ id: `silence-${silenceStage}`, text: line }, silenceStage === 1 ? 'takeYourTime' : 'easyQuestion');
           continue;
+        }
+        if (turn.error) {
+          setError('Browser recognition stopped. End this call and choose ElevenLabs transcription in the chat.');
+          setPhase('error');
+          return;
+        }
+        if (cloudMic && !turn.aborted && turn.heardSpeech) {
+          setPhase('thinking');
+          try {
+            if (!turn.audioBlob?.size) throw new Error();
+            const text = await transcript;
+            const result = text ? {text} : await transcribeClip(user.id, turn.audioBlob);
+            if (!live()) return;
+            if (result.error) throw new Error();
+            turn.text = result.text;
+            turn.noise = !turn.text;
+          } catch {
+            if (!live()) return;
+            setError('Call transcription failed. End the call and check the ElevenLabs connection.');
+            setPhase('error');
+            return;
+          }
         }
         if (turn.aborted) continue; // muted or language switched: listen again
         if (!turn.text && !turn.noise) continue; // nothing heard at all
@@ -271,31 +292,25 @@ export default function CallScreen({ user, onEnded }) {
         if (turn.text) addCaption({ id: `u-${Date.now()}`, role: 'user', text: turn.text });
         setInterim('');
         setPhase('thinking');
-        // If the AI is slow, Kiki fills the gap with a short "Achha…" instead of silence.
-        let filler = null;
-        const fillerTimer = setTimeout(() => {
-          const pick = lines.fillers[Math.floor(Math.random() * lines.fillers.length)];
-          filler = player.speak({ id: 'filler', text: pick });
-        }, FILLER_AFTER_MS);
         let res;
         try {
+          turn.timing.transcribed = performance.now();
           res = await api.callTurn(user.id, start.callId, {
             text: turn.text,
             sttConfidence: turn.confidence,
             noise: turn.noise || undefined,
             prompted: pendingPrompts.length ? pendingPrompts.join(' ') : undefined,
           });
+          turn.timing.reply = performance.now();
           pendingPrompts = [];
           silenceStage = 0;
         } catch (e) {
-          clearTimeout(fillerTimer);
           if (e.status === 409) return endRef.current('closed');
           addCaption({ id: `e-${Date.now()}`, role: 'system', text: 'Connection problem — say that again?' });
           continue;
         }
-        clearTimeout(fillerTimer);
-        if (filler) await filler; // let "Achha…" finish before the reply
         if (!live()) return;
+        if (res.prompts) lines = res.prompts;
         if (typeof res.dial === 'number') setDial(res.dial);
         if (res.struggling) {
           addCaption({ id: `d-${Date.now()}`, role: 'system', text: `Kiki will use a bit more ${user.mother_tongue} for the rest of this call.` });
@@ -305,7 +320,7 @@ export default function CallScreen({ user, onEnded }) {
         addCaption({ id: res.kikiMessageId, role: 'kiki', text: res.text, recasts: res.recasts });
         if (res.llmError === 'quota') addCaption({ id: `q-${Date.now()}`, role: 'system', text: 'The AI’s daily quota is used up, so Kiki is ending the call.' });
         else if (res.llmError === 'error') addCaption({ id: `q-${Date.now()}`, role: 'system', text: 'The AI didn’t answer in time; Kiki asked you to repeat.' });
-        await kikiSays({ id: res.kikiMessageId, text: res.text });
+        await kikiSays({ id: res.kikiMessageId, text: res.text, timing: turn.timing, speechParts:res.speechParts });
         if (!live()) return;
 
         if (res.action === 'show_helpline') {
@@ -466,7 +481,7 @@ export default function CallScreen({ user, onEnded }) {
 
       {/* Controls */}
       <div className="flex flex-col items-center gap-3 px-6 pb-8" style={{ paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}>
-        {phase === 'listening' && interim && (
+        {phase === 'listening' && (cloudMic || interim) && (
           <button
             type="button"
             onClick={() => listenerRef.current?.finishNow()}
@@ -475,7 +490,7 @@ export default function CallScreen({ user, onEnded }) {
             Done talking ✓
           </button>
         )}
-        <button
+        {!cloudMic && <button
           type="button"
           onClick={switchLang}
           disabled={langs.length < 2 || phase === 'error' || phase === 'ending'}
@@ -484,7 +499,7 @@ export default function CallScreen({ user, onEnded }) {
         >
           Listening for: <span className="font-semibold">{LANG_LABEL[lang] || lang}</span>
           {langs.length > 1 && ' ⇄'}
-        </button>
+        </button>}
         <div className="flex items-center justify-center gap-6 rounded-[32px] bg-black/20 px-6 py-3">
           <RoundButton label={captionsOn ? 'Hide captions' : 'Show captions'} onClick={() => setCaptionsOn((v) => !v)} active={captionsOn}>
             {Icon.cc}

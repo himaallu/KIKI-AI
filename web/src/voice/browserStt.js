@@ -6,14 +6,16 @@ const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.we
 export const browserSttSupported = Boolean(SR);
 
 export const STT_ERRORS = {
-  'not-allowed': 'Microphone blocked. Allow mic access for this site in your browser settings.',
-  'service-not-allowed': 'Microphone blocked. Allow mic access for this site in your browser settings.',
-  'audio-capture': 'No microphone found.',
-  network: 'Speech recognition needs an internet connection (Chrome uses Google’s servers).',
+  stt_permission: 'Enable Speech to Text on your ElevenLabs API key, then record again.',
+  stt_unavailable: 'ElevenLabs transcription is unavailable. Please retry.',
+  'not-allowed': 'Allow microphone access for localhost in this browser. On Mac, also enable this browser in System Settings → Privacy & Security → Microphone.',
+  'service-not-allowed': 'This browser blocked speech recognition. Open Kiki directly in a browser with speech recognition enabled.',
+  'audio-capture': 'The browser could not open an input device. Check the selected microphone in your sound settings.',
+  network: 'The browser could not reach its speech recognition service. Check your connection or try a different browser.',
   'language-not-supported': 'This browser can’t recognise that language. Try another mic language.',
 };
 
-export function createHoldRecognizer({ lang = 'hi-IN', onInterim } = {}) {
+export function createHoldRecognizer({ lang = 'hi-IN', onInterim, onListening } = {}) {
   if (!SR) throw new Error('SpeechRecognition not supported');
   const rec = new SR();
   rec.lang = lang;
@@ -29,6 +31,7 @@ export function createHoldRecognizer({ lang = 'hi-IN', onInterim } = {}) {
   let resolveEnd;
   const endPromise = new Promise((r) => (resolveEnd = r));
 
+  rec.onaudiostart = () => onListening?.();
   rec.onresult = (e) => {
     // With continuous=true, e.results holds every result so far: rebuild from scratch.
     finalText = '';
@@ -37,10 +40,10 @@ export function createHoldRecognizer({ lang = 'hi-IN', onInterim } = {}) {
     for (let i = 0; i < e.results.length; i++) {
       const r = e.results[i];
       if (r.isFinal) {
-        finalText += r[0].transcript;
+        finalText += ' ' + r[0].transcript;
         if (r[0].confidence > 0) confidences.push(r[0].confidence);
       } else {
-        interimText += r[0].transcript;
+        interimText += ' ' + r[0].transcript;
       }
     }
     onInterim?.((finalText + ' ' + interimText).trim());
@@ -54,7 +57,7 @@ export function createHoldRecognizer({ lang = 'hi-IN', onInterim } = {}) {
   };
 
   const result = () => {
-    const text = (finalText || interimText).replace(/\s+/g, ' ').trim();
+    const text = (finalText + ' ' + interimText).replace(/\s+/g, ' ').trim();
     const confidence = confidences.length ? confidences.reduce((a, b) => a + b, 0) / confidences.length : null;
     return { text, confidence, error };
   };

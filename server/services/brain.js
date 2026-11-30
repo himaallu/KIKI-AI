@@ -1,3 +1,6 @@
+import { briefReply } from './spokenText.js';
+import { prepareSpokenReply } from './speech.js';
+import { practice } from './learner.js';
 // Kiki's replies on a call: the LLM when a key is set, otherwise the demo script.
 import { config } from '../config.js';
 import { messages, memory, words } from '../db.js';
@@ -34,6 +37,7 @@ function normalise(json, raw) {
   if (!reply && raw && !raw.trim().startsWith('{')) reply = raw.trim(); // plan: fall back to the raw text
   return {
     reply: reply.slice(0, 500),
+    speechText: typeof json?.speechText === 'string' ? json.speechText.trim().slice(0, 650) : undefined,
     recasts: (Array.isArray(json?.recasts) ? json.recasts : [])
       .filter((r) => r && typeof r.natural_version === 'string' && r.natural_version.trim())
       .map((r) => ({ user_said: String(r.user_said || '').slice(0, 300), natural_version: r.natural_version.trim().slice(0, 300) }))
@@ -45,6 +49,24 @@ function normalise(json, raw) {
     call_should_end: Boolean(json?.call_should_end),
     self_harm_risk: Boolean(json?.self_harm_risk),
   };
+}
+
+async function coachReply(json, user) {
+  const hindi = user.explanation_language === 'Hindi';
+  let text = typeof json?.reply === 'string' ? json.reply.trim() : '';
+  if (hindi && text && !/[ऀ-ॿ]/u.test(text)) {
+    if (/[ऀ-ॿ]/u.test(json.speechText || '')) text = json.speechText;
+    else {
+      const {json: fixed} = await generateJSON({
+        system: 'Rewrite this coaching reply in conversational Hindi using Devanagari. Keep the English practice phrase in English. One short sentence. Return only the reply field.',
+        messages:[{role:'user',text}],schema:{type:'object', properties:{reply:{type:'string'}},required:['reply']},
+        purpose:'Hindi pronunciation',maxTokens:350,
+      });
+      if (typeof fixed?.reply === 'string' && /[ऀ-ॿ]/u.test(fixed.reply)) text = fixed.reply;
+      else text = 'आप किस बात पर अटक रहे हैं?';
+    }
+  }
+  return briefReply(text);
 }
 
 function fallback(user, kind) {
@@ -65,11 +87,12 @@ function fallback(user, kind) {
 async function askLlm({ user, callId, dial, purpose, extraUserLine }) {
   const facts = memory.list(user.id);
   const system = buildKikiPrompt({ user, dial, memoryFacts: facts, knownWords: words.known(user.id) });
-  const history = messages.listCall(callId, 12).map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
+  const history = messages.listRecentTalk(user.id, 12).map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
   if (extraUserLine) history.push({ role: 'user', text: extraUserLine(facts) });
   try {
-    const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, purpose, maxTokens: 400 });
+    const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, onReply: prepareSpokenReply(user), purpose, maxTokens: 700 });
     const out = normalise(json, raw);
+    if (json?.reply) out.speechText = out.reply = await coachReply(json, user);
     if (!out.reply) return fallback(user, 'error');
     memory.add(user.id, out.new_memory_facts);
     return out;
@@ -99,7 +122,7 @@ export function forgetCall(callId) {
 
 // Kiki's first line when the call connects.
 // Reply to a WhatsApp-style voice note in the chat (after onboarding, with a key).
-export async function chatReply({ user }) {
+export async function chatReply({ user, voice = false }) {
   if (demoMode()) return null;
   const facts = memory.list(user.id);
   const system =
@@ -108,8 +131,9 @@ export async function chatReply({ user }) {
   // Recent voice notes AND recent call turns, so Kiki remembers what you just talked about on the call.
   const history = messages.listRecentTalk(user.id, 14).map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
   try {
-    const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, purpose: 'voice note reply', maxTokens: 300 });
+    const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, onReply: voice ? prepareSpokenReply(user) : undefined, purpose: 'voice note reply', maxTokens: 700 });
     const out = normalise(json, raw);
+    if (json?.reply) out.speechText = out.reply = await coachReply(json, user);
     if (!out.reply) return null;
     memory.add(user.id, out.new_memory_facts);
     return out;
@@ -123,6 +147,7 @@ export async function greeting({ user, pair, callId, dial }) {
     // A returning caller hears a memory first ("So, did your boss calm down?"), then the script.
     const opener = memory.list(user.id).length ? demoOpener(user, pair) : null;
     const first = demoLine(pair, 0);
+    if (user.profession && user.proficiency) return { ...first, reply: practice({ ...user, mother_tongue: user.explanation_language || "English" }), suggest: null };
     return { ...first, reply: opener ? `${opener} ${first.reply}` : first.reply, demo: true };
   }
   const out = await askLlm({ user, callId, dial, purpose: 'greeting', extraUserLine: (facts) => greetingInstruction(user, facts) });
@@ -135,6 +160,14 @@ export async function greeting({ user, pair, callId, dial }) {
 export async function reply({ user, pair, callId, dial, kikiTurnsSoFar }) {
   if (demoMode()) {
     const line = demoLine(pair, kikiTurnsSoFar);
+    if (user.profession && user.proficiency) {
+      const end = kikiTurnsSoFar >= Math.min(Math.max(3, user.daily_minutes), 8);
+      const hi = user.explanation_language === 'Hindi';
+      const prompts = hi ? ['अच्छा, अब सामने वाले से एक सवाल पूछिए।', 'उस बात को एक और तरीके से कैसे कहेंगे?', 'इस बातचीत में अगला वाक्य क्या होगा?', 'अपने अनुभव से एक उदाहरण दीजिए।'] :
+        ['What would you ask the other person?', 'How else could you say that?', 'What would you say next?', 'Could you give an example from your day?'];
+      return { ...line, reply: end ? (hi ? 'आज इतना ही। जब मन हो, फिर बात करेंगे।' : 'Let’s leave it there for today. See you next time!') : prompts[Math.max(0, kikiTurnsSoFar - 1) % prompts.length],
+        suggest: null, recasts: [], new_memory_facts: [], target_words_user_used_correctly: [], target_words_kiki_introduced: [], call_should_end: end };
+    }
     memory.add(user.id, line.new_memory_facts); // so "Simulate next day" can remember things in demo mode too
     return { ...line, call_should_end: line.isLast, demo: true };
   }
@@ -145,24 +178,26 @@ export const pairLabel = (pair) => PAIRS[pair]?.label;
 
 // Onboarding help: only called when keyword detection couldn't find the pair or the goal.
 // Returns { pair|null, goal|null, name|null } or null if the LLM is off/unavailable.
-export async function extractOnboarding(text) {
+export async function extractOnboarding(text, step, user, priorInvite, voice) {
   if (demoMode()) return null;
   try {
     const { json } = await generateJSON({
-      system: ONBOARDING_PROMPT,
-      messages: [{ role: 'user', text: String(text).slice(0, 600) }],
+      system: ONBOARDING_PROMPT + "\nCurrent profile: " + JSON.stringify({ explanationLanguage: user.explanation_language || 'English', priorPractice: priorInvite?.meta.answered || (priorInvite ? 'offered' : null), speakingConcern: user.speaking_concern, language: user.target_lang, profession: user.profession, purpose: user.goal, level: user.proficiency, minutes: user.daily_minutes, nextField: step }),
+      messages: messages.listChat(user.id).slice(-8).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text })),
       schema: ONBOARDING_SCHEMA,
+      onReply: voice ? prepareSpokenReply(user) : undefined,
       purpose: 'onboarding',
-      maxTokens: 120,
+      maxTokens: 350,
       temperature: 0,
     });
     if (!json) return null;
     const pair = PAIRS[json.pair] ? json.pair : null;
     let goal = typeof json.goal === 'string' && json.goal.trim() ? json.goal.trim().slice(0, 60) : null;
     // "Learn English" isn't a reason: ask "why?" instead of confirming nonsense like "Learn English ke liye English?".
-    if (goal && /^(to\s+)?(learn|learning|speak|speaking|practi[sc]e|improve|study)\b|^(english|hindi|tamil|kannada)$/i.test(goal)) goal = null;
+    if (goal && /^(?:(?:to )?(?:learn|speak|practi[sc]e|improve|study) )?(?:english|hindi|tamil|kannada)$/i.test(goal)) goal = null;
     const name = typeof json.name === 'string' && /^[\p{L}' -]{2,30}$/u.test(json.name.trim()) ? json.name.trim() : null;
-    return { pair, goal, name };
+    return { pair, goal, name, offeredPhrase: typeof json.offeredPhrase === 'string' ? json.offeredPhrase.trim().slice(0,150) : '', reply: await coachReply(json, user), profession: typeof json.profession === 'string' ? json.profession.trim().slice(0,100) : null,
+      proficiency: json.proficiency, daily_minutes: json.daily_minutes };
   } catch {
     return null;
   }

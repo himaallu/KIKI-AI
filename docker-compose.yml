@@ -1,4 +1,13 @@
 services:
+  hindi-voice:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44
+    profiles: ["hindi-voice"]
+    environment:
+      OMP_NUM_THREADS: "2"
+      TARGET_MIN_TOKENS: "8"
+      TARGET_MAX_TOKENS: "32"
+      ABSOLUTE_MAX_TOKENS: "42"
+    restart: unless-stopped
   app:
     build: .
     ports:
@@ -9,6 +18,7 @@ services:
     environment:
       PORT: "3000"
       DATA_DIR: /data
+      KIKI_LOCAL_TTS_URL: ${KIKI_LOCAL_TTS_URL:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-}
       LLM_MODEL: ${LLM_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -16,8 +26,12 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-}
       LLM_DAILY_LIMIT: ${LLM_DAILY_LIMIT:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-}
+      ELEVENLABS_MODEL: ${ELEVENLABS_MODEL:-}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-}
+      KIKI_HINDI_DEMO_AUDIO: ${KIKI_HINDI_DEMO_AUDIO:-0}
       SILENCE_END_MS: ${SILENCE_END_MS:-}
       STT_MIN_CONFIDENCE: ${STT_MIN_CONFIDENCE:-}
       MAX_CALL_SECONDS: ${MAX_CALL_SECONDS:-}

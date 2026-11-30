@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import * as player from '../voice/player.js';
 
-export default function VoicePicker({ open, onClose }) {
+export default function VoicePicker({ open, onClose, provider, sample, playingId }) {
   const [options, setOptions] = useState(() => player.listVoiceOptions());
   const [selected, setSelected] = useState(() => player.getPreferredVoice() || '');
 
@@ -14,6 +14,14 @@ export default function VoicePicker({ open, onClose }) {
     return player.onVoicesChanged(() => setOptions(player.listVoiceOptions()));
   }, [open]);
 
+  const [previewError, setPreviewError] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setPreviewError(false);
+    return player.onPlaybackError(({ id }) => {
+      if (id === 'provider-preview') setPreviewError(true);
+    });
+  }, [open]);
   if (!open) return null;
 
   const choose = (name) => {
@@ -69,7 +77,7 @@ export default function VoicePicker({ open, onClose }) {
         <div className="flex items-center justify-between border-b border-black/5 px-4 py-3">
           <div>
             <div className="text-base font-semibold text-wa-ink">Kiki’s voice</div>
-            <div className="text-xs text-wa-muted">Tap a voice to hear it. Voices come from your browser.</div>
+            <div className="text-xs text-wa-muted">{provider ? `Kiki’s replies use ${provider}.` : 'Tap a voice to hear it. Voices come from your browser.'}</div>
           </div>
           <button
             type="button"
@@ -82,6 +90,17 @@ export default function VoicePicker({ open, onClose }) {
             Done
           </button>
         </div>
+        {provider && sample && (
+          <div className="border-b px-4 py-3">
+            <button className="font-semibold text-wa-teal" onClick={() => {
+              setPreviewError(false);
+              if (playingId === sample.id) player.stop();
+              else player.play(sample);
+            }}>{playingId === sample.id ? 'Stop preview' : `Preview ${provider} voice`}</button>
+            {previewError && <p role="status">The cloud voice could not play. Tap to retry.</p>}
+          </div>
+        )}
+        {provider && <p className="px-4 pt-3 text-xs text-wa-muted">Backup browser voices</p>}
         <div className="overflow-y-auto py-1" role="radiogroup">
           <Row name="" label="Automatic" detail={`Best available: ${autoLabel}`} badge="Recommended" />
           {options.map((o) => (

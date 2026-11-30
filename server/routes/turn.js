@@ -6,12 +6,14 @@ import { users, messages, calls } from '../db.js';
 import * as brain from '../services/brain.js';
 import { applyTurnWords } from '../services/words.js';
 import { checkGuardrails, blockedLine, LINES as GUARD, HELPLINE } from '../services/guardrails.js';
+import { callPrompts } from '../services/callPrompts.js';
 import { config } from '../config.js';
 import { PAIRS } from '../services/languages.js';
 import {
-  detectPair, detectGoal, detectName, goalByKey, goalByLabel,
-  isYes, isNo, isCallRequest, say, NOT_HEARD, NOT_UNDERSTOOD,
+  goalByKey,
+  isYes, isNo, isCallRequest, say, NOT_HEARD,
 } from '../services/onboarding.js';
+import { extractProfile, smallTalk, acknowledgement, question, practice, practicePhrase, feelsUnsure, levels } from '../services/learner.js';
 import { onboardingStep, publicUser } from '../services/userView.js';
 
 const router = Router();
@@ -33,20 +35,40 @@ function setPair(user, pair) {
   return users.update(user.id, { mother_tongue: PAIRS[pair].mother, target_lang: PAIRS[pair].target });
 }
 
-// After language or goal changes: ask for what's missing, or confirm and offer the call.
-function nextOnboardingReplies(user, out, goalPhrase = null) {
-  const pair = publicUser(user).pair;
-  const step = onboardingStep(user);
-  if (step === 'language') {
-    out.push(kikiSays(user.id, NOT_UNDERSTOOD, { chips: 'language' }));
-  } else if (step === 'goal') {
-    out.push(kikiSays(user.id, say.askGoal(pair)));
-  } else {
-    users.update(user.id, { onboarded: 1 });
-    const goal = goalByLabel(user.goal) || (goalPhrase ? { phrase: { hi: goalPhrase, ta: goalPhrase, en: goalPhrase.toLowerCase() } } : null);
-    out.push(kikiSays(user.id, say.confirm(pair, goal)));
-    out.push(offerCall(user.id, pair));
+function requestedLanguage(text) {
+  if (/हिंदी में समझा|हिन्दी में समझा|(?:explain|speak|reply|say it) in hindi|hindi (?:mein|me) samjha/i.test(text)) return 'Hindi';
+  if (/अंग्रेज़?ी में समझा|(?:explain|speak|reply|say it) in english|english (?:mein|me) samjha/i.test(text)) return 'English';
+  return null;
+}
+
+function nextOnboardingReplies(user, out, spoken = '', ai = null, priorInvite = null) {
+  const language = user.explanation_language || 'English';
+  const hindi = language === 'Hindi';
+  const coach = { ...user, mother_tongue: language };
+  const meta = { speechLanguage: language, freeReply: Boolean(ai?.reply) };
+  const ready = onboardingStep(user) === 'ready';
+  if (ready && !user.onboarded) {
+    users.update(user.id, { onboarded: 1, nudge_day: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }), dial: [20,45,70][levels.indexOf(user.proficiency)] || 20 });
   }
+  let reply = ai?.reply;
+  // The app owns invitations. Even if the model includes one in its prose,
+  // remove it before rendering the single actionable invitation.
+  if (reply && (priorInvite || ai?.offeredPhrase)) {
+    reply = (reply.match(/[^.!?।]+(?:[.!?।]+|$)/gu) || []).filter(part =>
+      !/^\s*(?:(?:shall we|would you like to|can (?:we|i)|should we|want to|ready to)\s+(?:try|practi[sc]e)|(?:क्या )?.*(?:आज़माएँ|अभ्यास करें|प्रैक्टिस करें)\?)/iu.test(part)
+    ).join('').trim();
+  }
+  if (!priorInvite && user.target_lang && (ai?.offeredPhrase || ready)) {
+    meta.practiceInvite = true;
+    meta.phrase = practicePhrase(user, ai?.offeredPhrase);
+    const invitation = hindi ? 'एक छोटा वाक्य आज़माएँ?' : 'Would you like to try one phrase?';
+    reply ||= ready ? (hindi ? `रोज़ ${user.daily_minutes} मिनट रखते हैं।` : `Let's plan for ${user.daily_minutes} minutes.`) : '';
+    reply = [reply, invitation].filter(Boolean).join(' ');
+  }
+  if (!reply && ready) reply = hindi ? `ठीक है, रोज़ ${user.daily_minutes} मिनट रखते हैं।` : `Got it. We'll plan for ${user.daily_minutes} minutes a day.`;
+  const concern = feelsUnsure(spoken);
+  reply ||= concern ? (hindi ? 'बोलते समय सबसे मुश्किल क्या लगता है?' : 'What feels hardest when you try to speak?') : question(coach);
+  out.push(kikiSays(user.id, reply, { ...meta, listening: concern }));
 }
 
 function answerOffer(user, offer, answer, out) {
@@ -70,7 +92,7 @@ router.post('/', wrap(async (req, res) => {
   // ---- Tapped Yes / Not now on a call offer ----
   if (action === 'call_yes' || action === 'call_not_now') {
     const offer = messages.get(Number(messageId));
-    if (!offer || offer.user_id !== user.id || offer.meta.offer !== 'call' || offer.meta.answered) {
+    if (onboardingStep(user) !== 'ready' || !offer || offer.user_id !== user.id || offer.meta.offer !== 'call' || offer.meta.answered) {
       return res.status(409).json({ error: 'offer_not_open' });
     }
     const answer = action === 'call_yes' ? 'yes' : 'not_now';
@@ -87,7 +109,7 @@ router.post('/', wrap(async (req, res) => {
     out.push(messages.add({ userId: user.id, role: 'user', text: pair ? PAIRS[pair].label : g.label, meta: { voice: false } }));
     if (pair) user = setPair(user, pair);
     if (g) user = users.update(user.id, { goal: g.label });
-    nextOnboardingReplies(user, out);
+    nextOnboardingReplies(user, out, '', null, messages.listChat(user.id).findLast(m => m.meta.practiceInvite));
     return res.json({ user: publicUser(users.get(user.id)), messages: out });
   }
 
@@ -95,7 +117,7 @@ router.post('/', wrap(async (req, res) => {
   const spoken = String(text || '').trim().slice(0, 1000);
   out.push(messages.add({
     userId: user.id, role: 'user', text: spoken || '…',
-    meta: { voice: true, durationMs: Number(durationMs) || null },
+    meta: { voice: req.body.input !== 'typed', durationMs: Number(durationMs) || null },
   }));
 
   if (spoken.length < 2) {
@@ -115,34 +137,69 @@ router.post('/', wrap(async (req, res) => {
   }
 
   const step = onboardingStep(user);
+  const invite = messages.listChat(user.id).findLast(m => m.meta.practiceInvite);
+  const language = requestedLanguage(spoken);
+  if (language) {
+    user = users.update(user.id, { explanation_language: language });
+    const ai = brain.demoMode() ? null : await brain.chatReply({ user, voice: req.body.input !== 'typed' });
+    const fallback = language === 'Hindi' ? 'ठीक है, मैं हिंदी में समझाऊँगी।' : "Sure, I'll explain in English.";
+    out.push(kikiSays(user.id, ai?.reply || fallback, { speechLanguage: language, speechText: ai?.speechText }));
+    return res.json({user: publicUser(user), messages: out});
+  }
+  if (invite && !invite.meta.answered && /^(?:yes(?:[, ]+please)?|sure|okay|ok|haan|हाँ|हां|बाद में|अभी नहीं|later|maybe later|not now|no(?:[, ]+thanks)?)[.!। ]*$/i.test(spoken)) {
+    const decline = /later|not now|^no|बाद|नहीं/i.test(spoken);
+    const hindi = user.explanation_language === 'Hindi';
+    messages.setMeta(invite.id, {answered: decline ? 'postponed' : 'accepted'});
+    const phrase = invite.meta.phrase || ({English:'Hello',Hindi:'नमस्ते',Kannada:'ನಮಸ್ಕಾರ'}[user.target_lang]);
+    out.push(kikiSays(user.id, decline ? (hindi ? 'जब मन हो, फिर शुरू करेंगे।' : 'Of course. We can pick this up whenever you like.') : (hindi ? `कहकर देखिए: “${phrase}”` : `Try saying “${phrase}”`), {speechLanguage: user.explanation_language || 'English'}));
+    return res.json({user:publicUser(user), messages:out});
+  }
+  const kind = smallTalk(spoken);
+  if (kind) {
+    const coach = { ...user, mother_tongue: user.explanation_language || 'English' };
+    const line = acknowledgement(coach, kind);
+    out.push(kikiSays(user.id, step === 'ready' || kind === 'mic' ? line : line + ' ' + question(coach)));
+    return res.json({ user: publicUser(user), messages: out });
+  }
+  if (step === 'minutes' && !feelsUnsure(spoken) && !/[?？]/u.test(spoken)) {
+    const { fields } = extractProfile(user, spoken, sttLang);
+    if (fields.daily_minutes && /^(?:(?:oh no|i|can|only|give|spare|practice|practise|about|around|maybe|every|single|day|per|a|just|minutes?|mins?|to|five|ten|fifteen|twenty|thirty|रोज़?|दस|पाँच|मिनट)|[\s0-9०-९.,!।–-])+$/iu.test(spoken)) {
+      user = users.update(user.id, fields);
+      nextOnboardingReplies(user, out, spoken, null, invite);
+      return res.json({user:publicUser(users.get(user.id)),messages:out});
+    }
+  }
   if (step !== 'ready') {
-    const name = !user.name && detectName(spoken);
-    if (name) user = users.update(user.id, { name });
-
-    // With an AI key, the AI reads the answer first (it understands "sell to foreign customers"
-    // isn't "moving abroad"); keyword detection fills any gaps and is all there is without a key.
-    let goalPhrase = null;
-    const ai = await brain.extractOnboarding(spoken);
-    if (step === 'language') {
-      const p = ai?.pair || detectPair(spoken, sttLang);
-      if (p) user = setPair(user, p);
+    const prior = messages.listChat(user.id).at(-2);
+    const ai = await brain.extractOnboarding(spoken, step, user, invite, req.body.input !== 'typed');
+    const { fields, pair: foundPair } = extractProfile(user, spoken, sttLang, ai);
+    if (prior?.meta.listening && !ai) {
+      if (step === 'profession' && !/i work|student|teacher|engineer/i.test(spoken)) delete fields.profession;
+      if (step === 'goal' && !/i want|my goal|so i can/i.test(spoken)) delete fields.goal;
     }
-    if (!user.goal) {
-      if (ai?.goal) {
-        user = users.update(user.id, { goal: ai.goal });
-        goalPhrase = ai.goal;
-      } else {
-        const g = detectGoal(spoken);
-        if (g) user = users.update(user.id, { goal: g.label });
-      }
-    }
-    if (!user.name && ai?.name) user = users.update(user.id, { name: ai.name });
-    if (step === 'goal' && !user.goal) {
-      // We asked "why?" and got an answer we can't categorise: keep their own words.
-      user = users.update(user.id, { goal: spoken.slice(0, 120) });
-    }
-    nextOnboardingReplies(user, out, goalPhrase);
+    if (foundPair && PAIRS[foundPair]) user = setPair(user, foundPair);
+    user = users.update(user.id, fields);
+    const reflection = prior?.meta.listening && !ai && !Object.keys(fields).length && !feelsUnsure(spoken)
+      ? { reply: user.explanation_language === 'Hindi'
+        ? 'हम एक बार में एक ही वाक्य लेंगे। ' + question({ ...user, mother_tongue: 'Hindi' })
+        : "We'll take it one sentence at a time. " + question({ ...user, mother_tongue: 'English' }) }
+      : ai;
+    nextOnboardingReplies(user, out, spoken, reflection, invite);
     return res.json({ user: publicUser(users.get(user.id)), messages: out });
+  }
+
+  // Learners can revise a time budget or share a difficulty after setup too.
+  const revised = extractProfile({ ...user, daily_minutes: null }, spoken, sttLang).fields;
+  if (revised.daily_minutes && /every day|every single day|a day|per day|daily|रोज़?|हर दिन/i.test(spoken)) {
+    user = users.update(user.id, { daily_minutes: revised.daily_minutes });
+    nextOnboardingReplies(user, out, spoken, null, invite);
+    return res.json({ user: publicUser(users.get(user.id)), messages: out });
+  }
+  if (feelsUnsure(spoken)) user = users.update(user.id, {speaking_concern: spoken.slice(0,240)});
+  if (feelsUnsure(spoken) && brain.demoMode()) {
+    const hindi = user.explanation_language === 'Hindi';
+    out.push(kikiSays(user.id, hindi ? 'कोई जल्दी नहीं है। बोलते समय सबसे मुश्किल क्या लगता है?' : 'We can take it slowly. What feels hardest when you try to speak?', { listening: true }));
+    return res.json({ user: publicUser(user), messages: out });
   }
 
   // ---- Onboarded: answer an open offer by voice ("haan" / "abhi nahi"), or offer a call ----
@@ -154,17 +211,17 @@ router.post('/', wrap(async (req, res) => {
     out.push(offerCall(user.id, p));
   } else {
     // With an AI key Kiki answers the voice note; without one she suggests a call.
-    const ai = await brain.chatReply({ user });
+    const ai = await brain.chatReply({ user, voice: req.body.input !== 'typed' });
     if (ai?.self_harm_risk) {
       out.push(kikiSays(user.id, GUARD.crisis, { special: 'crisis', helpline: HELPLINE, by: 'llm' }));
       return res.json({ user: publicUser(users.get(user.id)), messages: out, action: 'show_helpline', helpline: HELPLINE });
     }
     if (ai) {
       const w = applyTurnWords(user.id, user.target_lang, ai.target_words_user_used_correctly, ai.target_words_kiki_introduced);
-      out.push(kikiSays(user.id, ai.reply, { recasts: ai.recasts, unlocked: w.unlocked }));
+      out.push(kikiSays(user.id, ai.reply, { speechText: ai.speechText, recasts: ai.recasts, unlocked: w.unlocked }));
     } else {
-      out.push(kikiSays(user.id, say.letsCall(p)));
-      out.push(offerCall(user.id, p));
+      const previous = messages.listChat(user.id).filter(m => m.meta.practiceTurn).length;
+      out.push(kikiSays(user.id, practice({...user,mother_tongue:user.explanation_language || 'English'}, 1 + previous), { practiceTurn: true }));
     }
   }
   res.json({ user: publicUser(users.get(user.id)), messages: out, action: resultAction });
@@ -227,6 +284,8 @@ async function callTurn(req, res, user) {
     return respond(kiki, { action: strikes >= 3 ? 'end_call' : null, strikes });
   }
 
+  const requested = requestedLanguage(transcript);
+  if (requested || feelsUnsure(transcript)) user = users.update(user.id, { ...(requested && {explanation_language: requested}), ...(feelsUnsure(transcript) && {speaking_concern: transcript.slice(0,240)}) });
   // ---- 3. LLM reply (or the next demo-script line when no key is set) ----
   const scriptedSoFar = history().filter((m) => m.role === 'kiki' && !SPECIAL.has(m.meta?.special)).length;
   const out = await brain.reply({ user, pair, callId: call.id, dial, kikiTurnsSoFar: scriptedSoFar });
@@ -242,6 +301,7 @@ async function callTurn(req, res, user) {
   const kiki = messages.add({
     userId: user.id, callId: call.id, role: 'kiki', text: out.reply, kind: 'call',
     meta: {
+      speechText: out.speechText,
       recasts: out.recasts,
       used: w.used,
       introduced: w.introduced,
@@ -255,8 +315,10 @@ async function callTurn(req, res, user) {
     transcript,
     recasts: out.recasts,
     kikiMessageId: kiki.id,
+    speechParts: kiki.speechParts,
     action: out.call_should_end ? 'end_call' : null, // goodbye said (or the demo script's closing line)
     suggestion: brain.demoMode() ? out.suggest : null,
+    ...(requested && {prompts: callPrompts(user)}),
     llmError: out.llmError || null,
     unlocked: w.unlocked, // "New word unlocked: office" toast
     dial: nextDial,

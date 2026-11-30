@@ -3,7 +3,9 @@ import { Router } from 'express';
 import { users, messages } from '../db.js';
 import { GREETING } from '../services/onboarding.js';
 import { publicUser } from '../services/userView.js';
-import { nextDayMessage } from '../services/brain.js';
+import { dailyInvite, question, stepFor, smallTalk } from '../services/learner.js';
+import { hindiVoices } from '../services/voices.js';
+import { db } from '../db.js';
 import { PAIRS } from '../services/languages.js';
 import { DIAL_START } from '../services/dial.js';
 
@@ -26,7 +28,25 @@ router.post('/', (req, res) => {
   if (id != null && !validId(id)) return res.status(400).json({ error: 'bad_user_id' });
   id = id || crypto.randomUUID();
   if (!users.get(id)) createWithGreeting(id);
+  onVisit(id);
   res.json(payload(id));
+});
+
+// The learner gets at most one practice invitation on a return day (India time).
+const onVisit = db.transaction(id => {
+  let u = users.get(id);
+  if (u.goal && smallTalk(u.goal)) u = users.update(id, { goal: null });
+  if (stepFor(u) !== 'ready') {
+    const latest = messages.listChat(id).at(-1);
+    if (u.target_lang && (latest?.meta?.offer || (u.onboarded && !u.profession && !latest?.meta?.profilePrompt && latest?.text !== question({ ...u, mother_tongue: u.explanation_language || 'English' }) && !latest?.text?.includes('आवाज़')))) {
+      messages.add({ userId: id, role: 'kiki', text: question({ ...u, mother_tongue: u.explanation_language || 'English' }), meta: { voice: true, profilePrompt: true } });
+    }
+    return;
+  }
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  if (u.nudge_day === day) return;
+  users.update(id, { nudge_day: day });
+  if (u.nudge_day) messages.add({ userId: id, role: 'kiki', text: dailyInvite(u), meta: { voice: true } });
 });
 
 // GET /api/user/:id → { user, messages }
@@ -51,6 +71,19 @@ router.post('/settings', (req, res) => {
   const user = validId(id) ? users.get(id) : null;
   if (!user) return res.status(404).json({ error: 'user_not_found' });
   const fields = {};
+  if (req.body.explanationLanguage !== undefined) {
+    if (!['English', 'Hindi'].includes(req.body.explanationLanguage)) return res.status(400).json({error:'bad_language'});
+    fields.explanation_language = req.body.explanationLanguage;
+  }
+  if (req.body.voice !== undefined) {
+    if (req.body.voice !== 'provider' && !Object.hasOwn(hindiVoices, req.body.voice)) return res.status(400).json({ error: 'bad_voice' });
+    fields.voice = req.body.voice;
+  }
+  if (req.body.dailyMinutes !== undefined) {
+    const m = req.body.dailyMinutes;
+    if (!Number.isInteger(m) || m < 1 || m > 240) return res.status(400).json({ error: 'bad_minutes' });
+    fields.daily_minutes = m;
+  }
   if (pair !== undefined) {
     if (!PAIRS[pair]) return res.status(400).json({ error: 'bad_pair' });
     fields.mother_tongue = PAIRS[pair].mother;
@@ -74,13 +107,13 @@ router.post('/next-day', async (req, res, next) => {
     const user = validId(id) ? users.get(id) : null;
     if (!user) return res.status(404).json({ error: 'user_not_found' });
     const pu = publicUser(user);
-    if (!pu.pair) return res.status(409).json({ error: 'not_onboarded' });
+    if (pu.step !== 'ready') return res.status(409).json({ error: 'not_onboarded' });
     const out = [];
     out.push(messages.add({ userId: id, role: 'kiki', text: 'Next day', kind: 'system', meta: { daySeparator: 'Next day' } }));
     const old = messages.pendingOffer(id);
     if (old) messages.setMeta(old.id, { answered: 'superseded' });
-    const text = await nextDayMessage(user, pu.pair);
-    out.push(messages.add({ userId: id, role: 'kiki', text, meta: { voice: true, offer: 'call', answered: null } }));
+    const text = dailyInvite(user);
+    out.push(messages.add({ userId: id, role: 'kiki', text, meta: { voice: true } }));
     res.json({ user: pu, messages: out });
   } catch (e) {
     next(e);

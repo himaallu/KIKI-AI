@@ -152,14 +152,31 @@ let timer = null;
 const listeners = new Set();
 const keepAlive = new Set(); // Chrome can garbage-collect utterances and drop onend
 
+function recordTurnTiming(item) {
+  const t = item.timing;
+  if (!t || t.playing) return;
+  t.playing = performance.now();
+  const detail = {
+    endDetectionMs: (t.detected || t.released) - t.released,
+    transcriptionMs: t.transcribed - (t.detected || t.released),
+    replyMs: t.reply - t.transcribed,
+    audioStartupMs: t.playing - t.reply,
+  };
+  performance.measure('kiki-turn-to-playback', {start: t.released, end: t.playing, detail});
+}
+
+function playbackState() {
+  return { playingId: current?.id ?? null, progress, source: current?.audio ? 'provider' : current ? 'browser' : null };
+}
+
 function emit() {
-  const state = { playingId: current?.id ?? null, progress };
+  const state = playbackState();
   listeners.forEach((fn) => fn(state));
 }
 
 export function subscribe(fn) {
   listeners.add(fn);
-  fn({ playingId: current?.id ?? null, progress });
+  fn(playbackState());
   return () => listeners.delete(fn);
 }
 
@@ -236,6 +253,7 @@ function speakItem(item, attempt, candidates) {
     if (!mine() || current.startedAt) return;
     current.startedAt = performance.now();
     current.startedBy = how;
+    recordTurnTiming(item);
     lastGood = voice ? voice.name : ''; // remember what works on this device
     clearTimeout(watchdog);
     clearInterval(poll);
@@ -303,18 +321,63 @@ function retry(item, attempt, candidates, utter) {
   current = { ...current, utter: null }; // ignore late events from the abandoned utterance
   if (attempt + 1 >= candidates.length) return fail(item, engineStuck ? 'engine_stuck' : 'stuck');
   synth.cancel();
-  setTimeout(() => speakItem(item, attempt + 1, candidates), 400);
+  const retryState = current;
+  setTimeout(() => {
+    if (current === retryState) speakItem(item, attempt + 1, candidates);
+  }, 400);
 }
 
 let starting = false;
+let startTimer;
+function playProviderAudio(item) {
+  const audio = new Audio();
+  current = { ...item, audio };
+  const active = () => current?.audio === audio;
+  function failed() {
+    if (!active()) return;
+    clearTimeout(watchdog);
+    releaseAudio(audio);
+    if (item.providerOnly) return fail(item, 'provider');
+    if (synth) speakItem(item, 0, voiceCandidates(item.text));
+    else fail(item, 'unavailable');
+  }
+  audio.onerror = failed;
+  audio.onended = () => {
+    if (active()) {
+      releaseAudio(audio);
+      finish();
+    }
+  };
+  audio.ontimeupdate = () => {
+    if (!active()) return;
+    progress = Math.min(0.99, audio.currentTime / (Number.isFinite(audio.duration) && audio.duration > 0
+      ? audio.duration : estimateMs(item.text) / 1000));
+    emit();
+  };
+  watchdog = setTimeout(failed, 22000);
+  audio.onplaying = () => { if (active()) { clearTimeout(watchdog); recordTurnTiming(item); } };
+  audio.src = item.audioUrl;
+  emit();
+  audio.play().catch(failed);
+}
+
+function releaseAudio(audio) {
+  audio.onended = audio.onerror = audio.ontimeupdate = audio.onplaying = null;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+}
+
 function playNext() {
-  if (!synth || current || starting || !queue.length) return;
+  if (current || starting || !queue.length) return;
+  if (queue[0].audioUrl) return playProviderAudio(queue.shift());
+  if (!synth) return fail(queue.shift(), 'unavailable');
   if (!voices.length) loadVoices();
   // Always clear Chrome's shared queue first (a stuck note elsewhere would block ours),
   // then wait a moment: Chrome ignores speak() straight after cancel().
   starting = true;
   synth.cancel();
-  setTimeout(() => {
+  startTimer = setTimeout(() => {
     starting = false;
     if (current || !queue.length) return settleIfIdle();
     const item = queue.shift();
@@ -324,7 +387,6 @@ function playNext() {
 
 // Play one or more voice notes in order (replaces anything already playing).
 export function play(items) {
-  if (!synth) return;
   stop();
   queue = (Array.isArray(items) ? items : [items]).filter((i) => i?.text);
   playNext();
@@ -332,6 +394,8 @@ export function play(items) {
 
 // Returns true if something had to be cancelled.
 export function stop() {
+  clearTimeout(startTimer);
+  starting = false;
   queue = [];
   clearTimers();
   let busy = false;
@@ -340,6 +404,7 @@ export function stop() {
     synth.cancel();
   }
   if (current) {
+    if (current.audio) releaseAudio(current.audio);
     keepAlive.delete(current.utter);
     current = null;
     progress = 0;
@@ -353,7 +418,6 @@ export function stop() {
 // Used by the call screen to know when to open the mic.
 export function speak(items) {
   return new Promise((resolve) => {
-    if (!synth) return resolve();
     play(items);
     drainWaiters.push(resolve);
     settleIfIdle();

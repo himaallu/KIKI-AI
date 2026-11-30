@@ -1,3 +1,4 @@
+import { speechParts } from './services/spokenText.js';
 // SQLite setup. The database file lives in DATA_DIR (a Docker volume in production).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -84,6 +85,12 @@ export function dbHealthy() {
 const messageCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
 if (!messageCols.includes('meta')) db.exec('ALTER TABLE messages ADD COLUMN meta TEXT'); // JSON: voice note, buttons…
 
+const profileColumns = { explanation_language: 'TEXT', speaking_concern: 'TEXT', profession: 'TEXT', proficiency: 'TEXT', daily_minutes: 'INTEGER', nudge_day: 'TEXT', voice: 'TEXT' };
+const existingColumns = db.prepare('PRAGMA table_info(users)').all().map(row => row.name);
+for (const [name, type] of Object.entries(profileColumns)) {
+  if (!existingColumns.includes(name)) db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
+}
+
 // ---- Queries ----
 const now = () => new Date().toISOString();
 
@@ -95,7 +102,8 @@ function parseMessage(row) {
   } catch {
     meta = {};
   }
-  return { ...row, meta };
+  const parts = row.role === 'kiki' && meta.voice !== false ? speechParts(meta.speechText || row.text) : [];
+  return { ...row, meta, ...(parts.length > 1 && {speechParts: parts}) };
 }
 
 export const users = {
@@ -105,7 +113,7 @@ export const users = {
     return users.get(id);
   },
   update: (id, fields) => {
-    const allowed = ['name', 'mother_tongue', 'target_lang', 'goal', 'call_time', 'dial', 'onboarded'];
+    const allowed = ['name', 'mother_tongue', 'target_lang', 'goal', 'call_time', 'dial', 'onboarded', ...Object.keys(profileColumns)];
     const keys = Object.keys(fields).filter((k) => allowed.includes(k));
     if (keys.length) {
       db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({
@@ -150,7 +158,7 @@ export const messages = {
   listRecentTalk: (userId, limit = 14) =>
     db
       .prepare(
-        `SELECT * FROM (SELECT * FROM messages WHERE user_id = ? AND (kind = 'call' OR (kind = 'chat' AND meta LIKE '%"voice":true%'))
+        `SELECT * FROM (SELECT * FROM messages WHERE user_id = ? AND (kind = 'call' OR kind = 'chat')
          ORDER BY id DESC LIMIT ?) ORDER BY id`,
       )
       .all(userId, limit)

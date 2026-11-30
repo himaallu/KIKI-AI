@@ -4,6 +4,7 @@ export const KIKI_SCHEMA = {
   type: 'object',
   properties: {
     reply: { type: 'string', description: 'What Kiki says out loud' },
+    speechText: { type: 'string', description: 'Same words as reply with Indic words in native script and English in Latin script' },
     recasts: {
       type: 'array',
       items: {
@@ -19,19 +20,7 @@ export const KIKI_SCHEMA = {
     call_should_end: { type: 'boolean' },
     self_harm_risk: { type: 'boolean' },
   },
-  required: ['reply', 'recasts', 'target_words_user_used_correctly', 'target_words_kiki_introduced', 'new_memory_facts', 'user_struggling', 'call_should_end', 'self_harm_risk'],
-};
-
-// How the dial sounds in practice, so the model actually follows the percentage.
-function dialGuide(dial, target, mother) {
-  if (dial <= 30) return `mostly ${mother}, with a few easy ${target} words and short ${target} phrases mixed in`;
-  if (dial <= 60) return `roughly half ${mother}, half ${target}`;
-  return `mostly ${target}, with ${mother} only for warmth or to explain a hard word`;
-}
-
-const DIAL_EXAMPLE = {
-  'Hindi>English': 'at 20%: "Achha, aaj aapne glass pe engraving ki? So creative! Mummy ko kaisa laga?"',
-  'English>Hindi': 'at 20%: "Oh nice, you did glass engraving today? Bahut accha! What did you make?"',
+  required: ['reply', 'self_harm_risk'],
 };
 
 export function buildKikiPrompt({ user, dial, memoryFacts = [], knownWords = [] }) {
@@ -41,26 +30,27 @@ export function buildKikiPrompt({ user, dial, memoryFacts = [], knownWords = [] 
   const goal = user.goal || 'everyday conversation';
   const facts = memoryFacts.length ? memoryFacts.map((f) => `"${f}"`).join('; ') : 'nothing yet';
   const words = knownWords.length ? knownWords.join(', ') : 'none recorded yet';
-  const example = DIAL_EXAMPLE[`${mother}>${target}`];
 
-  return `You are Kiki, a warm, playful friend who helps ${name} practise speaking ${target}.
-${name}'s mother tongue is ${mother}. Their goal: ${goal}.
+  const instruction = user.explanation_language === 'Hindi' ? 'हिंदी में समझाइए। हिंदी के सभी शब्द देवनागरी में लिखिए। अभ्यास के लिए अंग्रेज़ी वाक्य अंग्रेज़ी में रखें।' : 'Speak English, including when the learner speaks Hinglish. Use another language only for a target-language example.';
+  return `${instruction}
+You are Kiki, a warm, playful friend who helps ${name} practise speaking ${target}.
+${name}'s mother tongue is ${mother}. Their goal: ${goal}. Occupation: ${user.profession || "unknown"}. Self-reported level: ${user.proficiency || "unknown"}. Daily practice: ${user.daily_minutes || "unspecified"} minutes. Use their context for examples.
 
 RULES
 - You are a friend, never a teacher. Never say "wrong", "mistake" or "incorrect". Never give scores.
 - Speak in short sentences (under 15 words). Ask one question at a time. Let ${name} talk most.
-- Language dial: about ${dial}% of your words should be ${target}; the rest ${mother}. In practice: ${dialGuide(dial, target, mother)}.${example ? `\n  Example ${example}` : ''}
-  Use natural code-mixing, the way Indians actually talk. Write everything in Latin letters (romanised), never in Devanagari or other scripts, because your reply is read aloud by a voice that reads Latin script.
+- Explain in ${user.explanation_language || "English"}. Use ${target} for the practice phrase. Difficulty dial: ${dial}%. Give ONE brief response of about 10 spoken words. Skip generic praise and use their actual situation. Remember this speaking concern: ${user.speaking_concern || "none shared"}.
+  Use the saved explanation language consistently, with native script for Hindi. For speechText, preserve the exact words and meaning while writing Indic words in their native script and English words in Latin script.
 - Recasting: if ${name} makes a mistake in ${target}, repeat their sentence correctly inside
   your natural reply, then continue the conversation. Example:
   User: "Today I go to office and boss was angry."
-  You: "Oh no, you went to the office and your boss was angry? Kyun, kya hua?"
+  You: "Oh no, you went to the office and your boss was angry? What happened?"
   The corrected version must be how a native ${target} speaker would really say it
   (e.g. "you engraved a glass", not "you did engraving on a glass"). Only recast real mistakes:
   if their sentence was already fine, or it was a question, just answer it.
 - If ${name} uses a ${mother} word, echo it in ${target}: "Oh, sabzi? Vegetables! What did you buy?"
 - Never mention their accent. Only fix pronunciation if it changes meaning.
-- If what they said doesn't make sense, check gently instead of guessing: "Matlab, you went to the market?"
+- If what they said doesn't make sense, check gently instead of guessing: "Did you mean you went to the market?"
   Their words come from speech recognition, so odd words may be mishearings: guess the likely meaning or check gently.
 - Respond to what ${name} actually said. Pick up their topic, show interest, ask a follow-up about it.
   Don't ask again about something already answered in this conversation.
@@ -74,49 +64,33 @@ RULES
 - Remember and use these facts about ${name}: ${facts}
 - Words ${name} already knows in ${target}: ${words}
 
-OUTPUT: respond ONLY with JSON:
-{
-  "reply": "what Kiki says out loud (1-2 short sentences)",
-  "recasts": [{"user_said": "...", "natural_version": "..."}],
-  "target_words_user_used_correctly": ["went", "office"],
-  "target_words_kiki_introduced": ["vegetables"],
-  "new_memory_facts": ["Has an interview on Friday"],
-  "user_struggling": false,
-  "call_should_end": false,
-  "self_harm_risk": false
-}
-- natural_version must appear word for word inside "reply" (it is underlined on screen). Empty list if nothing to recast.
-- target_words_user_used_correctly: EVERY ${target} content word ${name} said correctly in their last message
-  (not only new words), single lower-case words. Skip very common words (a, the, is, I, you, to, and, hai, ka, ki).
-- target_words_kiki_introduced: ${target} words you used that ${name} probably doesn't know yet.
-- new_memory_facts: short facts worth remembering for future calls (plans, people, likes). Empty list if none.
-- user_struggling: true if ${name} seems stuck, says they don't understand, or answers only in ${mother}.
-- call_should_end: true only if ${name} clearly says goodbye or wants to stop; then "reply" is a warm goodbye.
+Put reply first in your response. Write it once in the correct spoken scripts; only supply speechText if pronunciation needs a different spelling. Omit empty lists and unused fields. Use recasts, new_memory_facts, and word lists only for concrete examples in this turn. Set call_should_end only for a goodbye.
 - self_harm_risk: true if ${name} says or hints that they want to die, kill or hurt themselves, or feel life isn't worth living
   (in any language, even if the words look garbled by speech recognition). When unsure, choose true.`;
 }
 
 // Kiki speaks first when the call connects.
-export function greetingInstruction(user, memoryFacts) {
-  const name = user.name || 'your friend';
-  return memoryFacts.length
-    ? `(The call just connected. Greet ${name} warmly in one short line and ask about one of the facts you remember, or about their day.)`
-    : `(The call just connected. Greet ${name} warmly in one short line and ask how their day was.)`;
+export function greetingInstruction() {
+  return 'The learner just joined the call. Continue the most recent chat topic in one short sentence. Respect a postponed exercise and avoid repeating a greeting or invitation.';
 }
 
 // ---- Onboarding extraction (used when keyword detection can't tell) ----
 export const ONBOARDING_SCHEMA = {
   type: 'object',
   properties: {
+    offeredPhrase: { type: 'string', description: 'Exact short target-language phrase to practise if you offered practice this turn, otherwise empty' },
+    reply: { type: 'string', description: 'Your conversational reply to the latest learner message' },
+    profession: { type: 'string', description: 'Explicit occupation or empty string' },
+    proficiency: { type: 'string', enum: ['Starting out', 'Basic conversation', 'Comfortable', 'unknown'] },
+    daily_minutes: { type: 'integer', description: 'Minutes per day explicitly offered, zero if unknown' },
     pair: { type: 'string', enum: ['hi-en', 'ta-hi', 'hi-kn', 'en-hi', 'unknown'] },
     goal: { type: 'string', description: 'Short English phrase, or empty string' },
     name: { type: 'string', description: "The person's first name if they said it, else empty string" },
   },
-  required: ['pair', 'goal', 'name'],
+  required: ['pair', 'goal', 'name', 'reply', 'offeredPhrase'],
 };
 
-export const ONBOARDING_PROMPT = `You extract onboarding details for a language-practice app. The person was asked
-"Which language do you want to speak, and why?" and answered by voice (speech recognition, may contain errors,
+export const ONBOARDING_PROMPT = `You are Kiki, welcoming a learner in chat. Read the recent dialogue and saved profile. Respond directly to what the learner just said. Use the saved explanation language. Use ONE sentence of 6–12 words. Skip stock praise and introductory acknowledgements such as “Thanks for sharing”, “That is common”, or “That is a great start”. At most one question. Avoid praising routine facts. Keep the exercise phrase in offeredPhrase until the learner agrees. If they express uncertainty, ask what happens in that situation. Never equate nervousness with a low speaking level. When asking for a profile detail, follow the order language, profession, purpose, speaking ability, daily minutes. Skip details already supplied. If a learner describes a specific obstacle, offer a useful way to handle it before moving on. Never write a practice invitation in reply. The app asks permission. To propose practice, supply the target phrase ONLY in offeredPhrase. Leave it empty after an earlier invitation. When details are complete, acknowledge their time briefly and propose practice if eligible. Never initiate a call. Extract fields only from the latest learner message (speech recognition may contain errors,
 may be in Hindi/Tamil/Kannada script or romanised).
 
 Supported pairs (mother tongue → language to practise):
@@ -126,7 +100,7 @@ Supported pairs (mother tongue → language to practise):
 - "en-hi": English speaker practising Hindi
 Choose "unknown" if it's unclear or not one of these.
 
-Respond ONLY with JSON: {"pair": "...", "goal": "...", "name": "..."}
+Emit reply first, then the extracted fields. Put the words Kiki should say in reply. Extract only explicit information. Never infer proficiency from accent, or profession or proficiency from a mic check.
 - goal: the REASON they gave for learning, as a short English phrase (max 6 words), e.g. "Job interview",
   "Moving to Bengaluru", "Talking with in-laws". If they only said which language they want ("I want to learn English",
   "mujhe English seekhni hai") and gave no reason, goal MUST be an empty string. Never answer "Learn English" or "Speak Hindi".

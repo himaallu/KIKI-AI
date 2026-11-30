@@ -1,11 +1,8 @@
 // Shapes a users row for the frontend, adding the onboarding step and speech codes.
 import { langCode, pairKey } from './languages.js';
 
-export function onboardingStep(user) {
-  if (!user.target_lang) return 'language';
-  if (!user.goal) return 'goal';
-  return 'ready';
-}
+import { stepFor as onboardingStep } from './learner.js';
+export { onboardingStep };
 
 export function publicUser(user) {
   if (!user) return null;

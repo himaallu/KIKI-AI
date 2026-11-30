@@ -1,57 +1,101 @@
 // Hold-to-talk: press and hold to record a voice note, release to send.
 // Speech is transcribed by the browser (Web Speech API) while you hold.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { cloudRecognizer } from '../voice/cloudStt.js';
 import { browserSttSupported, createHoldRecognizer, STT_ERRORS } from '../voice/browserStt.js';
 
-export default function MicButton({ lang, disabled, onStart, onInterim, onResult, onCancel, onError }) {
+export default function MicButton({ cloudUserId, lang, disabled, onStart, onInterim, onResult, onCancel, onError }) {
   const [held, setHeld] = useState(false);
   const recRef = useRef(null);
   const startRef = useRef(0);
 
-  const begin = () => {
-    if (disabled || recRef.current) return;
-    if (!browserSttSupported) {
-      onError?.('Voice input needs Google Chrome. You can use the buttons above for now.');
+  const permissionReady = useRef(false);
+  const attempt = useRef(null);
+  useEffect(() => () => {
+    attempt.current = null;
+    recRef.current?.abort();
+  }, []);
+
+  const begin = async () => {
+    if (disabled || attempt.current) return;
+    if (!cloudUserId && !browserSttSupported) {
+      onError?.('This browser does not provide speech recognition. Open localhost:3000 directly in a browser with speech recognition.');
       return;
     }
+    const hold = { released: false, listening: false };
+    attempt.current = hold;
+    setHeld(true);
+    let stream;
     try {
-      const rec = createHoldRecognizer({ lang, onInterim });
-      rec.start();
+      // Request permission before recognition so the first hold can survive the OS dialog.
+      if (cloudUserId || (!permissionReady.current && navigator.mediaDevices?.getUserMedia)) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!cloudUserId || attempt.current !== hold || hold.released) stream.getTracks().forEach(track => track.stop());
+        permissionReady.current = true;
+      }
+      if (attempt.current !== hold) return;
+      if (hold.released) {
+        attempt.current = null;
+        onError?.('Microphone ready. Hold the button again and speak when it says Listening.');
+        return;
+      }
+      const onListening = () => {
+        if (attempt.current === hold && !hold.released) {
+          hold.listening = true;
+          startRef.current = performance.now();
+          onInterim?.('Listening… let go to send');
+        }
+      };
+      const rec = cloudUserId ? cloudRecognizer(stream, cloudUserId, onListening, onInterim) : createHoldRecognizer({ lang, onInterim, onListening });
       recRef.current = rec;
-      startRef.current = performance.now();
-      setHeld(true);
       onStart?.();
-    } catch {
+      onInterim?.('Opening microphone…');
+      startRef.current = performance.now();
+      rec.start();
+    } catch (e) {
+      stream?.getTracks().forEach(track => track.stop());
+      if (attempt.current !== hold) return;
+      attempt.current = null;
       recRef.current = null;
-      onError?.('Could not start the microphone. Try again.');
+      setHeld(false);
+      onCancel?.();
+      const code = { NotAllowedError: 'not-allowed', SecurityError: 'not-allowed',
+        NotFoundError: 'audio-capture', NotReadableError: 'audio-capture' }[e.name];
+      onError?.(STT_ERRORS[code] || 'Could not open the microphone. Check your input device and try again.');
     }
   };
 
   const end = async (cancel = false) => {
-    const rec = recRef.current;
-    if (!rec) return;
-    recRef.current = null;
+    const hold = attempt.current;
+    if (!hold || hold.released) return;
+    hold.released = true;
     setHeld(false);
-    const durationMs = performance.now() - startRef.current;
+    const rec = recRef.current;
+    if (!rec) {
+      if (cancel) attempt.current = null;
+      return;
+    }
     if (cancel) {
+      attempt.current = recRef.current = null;
       rec.abort();
       onCancel?.();
       return;
     }
+    const durationMs = performance.now() - startRef.current;
+    if (cloudUserId) onInterim?.('Transcribing…');
+    const releasedAt = performance.now();
     const { text, confidence, error } = await rec.stop();
-    if (error) {
-      onCancel?.();
-      onError?.(STT_ERRORS[error] || 'Could not hear that. Try again.');
-    } else if (!text) {
-      onCancel?.();
-      onError?.(
-        durationMs < 600
-          ? 'Hold the mic button while you speak, then let go.'
-          : 'Kiki didn’t hear anything. Hold the mic and speak a little louder.',
-      );
-    } else {
-      onResult?.({ text, confidence, durationMs });
+    if (attempt.current !== hold) return;
+    attempt.current = recRef.current = null;
+    if (text && !error) {
+      onResult?.({ text, confidence, durationMs, releasedAt });
+      return;
     }
+    onCancel?.();
+    if (error === 'not-allowed' || error === 'audio-capture') permissionReady.current = false;
+    onError?.(STT_ERRORS[error] || (hold.listening
+      ? 'The microphone opened, but no words were recognized. Check your input device and mic language.'
+      : 'Recognition did not start hearing audio. Hold until Listening appears, then speak.'));
   };
 
   return (

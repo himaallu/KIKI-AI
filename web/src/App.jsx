@@ -32,6 +32,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [messages, setMessages] = useState([]);
   const [pending, setPending] = useState(false);
+  const [callCloudMic, setCallCloudMic] = useState(false);
   const [inCall, setInCall] = useState(false);
   const [usage, setUsage] = useState(null);
   const [wordsOpen, setWordsOpen] = useState(false);
@@ -76,7 +77,7 @@ export default function App() {
       if (body.text !== undefined) {
         setMessages((m) => [
           ...m,
-          { id: tempId, role: 'user', text: body.text || '…', kind: 'chat', created_at: new Date().toISOString(), meta: { voice: true, durationMs: body.durationMs } },
+          { id: tempId, role: 'user', text: body.text || '…', kind: 'chat', created_at: new Date().toISOString(), meta: { voice: body.input !== 'typed', durationMs: body.durationMs } },
         ]);
       }
       setPending(true);
@@ -120,7 +121,7 @@ export default function App() {
   }, [user]);
 
   return (
-    <div className="relative mx-auto h-[100dvh] max-w-[420px] overflow-hidden bg-white shadow-xl sm:border-x sm:border-black/10">
+    <div className="relative mx-auto h-[100dvh] max-w-[960px] overflow-hidden bg-white shadow-xl sm:border-x sm:border-black/10">
       <ChatScreen
         status={status}
         statusError={statusError}
@@ -129,8 +130,10 @@ export default function App() {
         messages={messages}
         pending={pending}
         onSend={send}
+        onUserChange={setUser}
         onReset={reset}
-        onStartCall={() => {
+        onStartCall={(useCloudMic) => {
+          setCallCloudMic(useCloudMic);
           player.stop();
           setRecapSheet(null);
           setInCall(true);
@@ -151,6 +154,9 @@ export default function App() {
       />
       {inCall && user && (
         <CallScreen
+          localVoice={status?.localHindiVoices && (user.voice ? user.voice !== 'provider' : user.mother_tongue === 'Hindi')}
+          cloudMic={callCloudMic}
+          cloudVoice={status?.localHindiVoices || ['elevenlabs', 'sarvam'].includes(status?.tts)}
           user={user}
           onEnded={(res) => {
             if (res.user) setUser(res.user);

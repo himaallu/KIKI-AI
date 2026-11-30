@@ -20,9 +20,9 @@ The real product lives on WhatsApp. This prototype is a mobile web app styled li
 
 ## The core flow
 
-1. Open the app: a WhatsApp-style chat with Kiki. Her first voice note asks which language you want to speak, and why.
-2. **Answer by voice.** Hold the mic, speak, let go. Kiki works out your language pair and goal (quick-reply buttons are a backup).
-3. Kiki asks *"Shall I call you now? Bas 5 minute."* The call starts only when you say **Yes**.
+1. Choose the language pair in chat. Hold the microphone to send a voice note, type a reply, or use a suggested answer.
+2. Kiki asks about your work or studies, learning goal, speaking level and daily practice time. You can skip the work question. Your answers carry over to future visits.
+3. Start with a short exercise in chat. Tap the phone when you want a call. On your next visit on a new day, Kiki can suggest practice for your chosen time budget.
 4. **Live voice call.** Kiki speaks first, then just talk; when you pause, she replies. She mixes your mother tongue with the new language and recasts mistakes: *"Today I go to office and boss was angry"* → *"Oh no, **you went to the office and your boss was angry**? Kyun, kya hua?"*
 5. **After the call:** a recap card (what you said, new words), your **My words** list, and the **language dial** moving up (20% → 30% English) when you used enough words.
 6. **Guardrails:** blocked topics are redirected, and any mention of self-harm shows the **Tele-MANAS 14416** helpline.
@@ -79,8 +79,11 @@ Every variable is optional. Placeholder values copied unchanged from `.env.examp
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | — | LLM key. Without one: scripted demo mode |
 | `LLM_TEMPERATURE` | `0.4` | LLM sampling temperature |
 | `LLM_DAILY_LIMIT` | — | Your plan's requests/day. Shows *left today*; at the limit Kiki uses the demo script until the reset |
-| `SARVAM_API_KEY` | — | Reserved for Sarvam speech (not built yet in this prototype: the browser's speech is used) |
-| `SARVAM_TTS_SPEAKER` | — | Reserved: Sarvam voice name |
+| `ELEVENLABS_API_KEY` | — | Enables ElevenLabs playback. Takes precedence over Sarvam when both keys are set. |
+| `ELEVENLABS_VOICE_ID` | `JBFqnCBsd6RMkjVDRZzb` | Voice ID from ElevenLabs |
+| `ELEVENLABS_MODEL` | Automatic | Defaults to v4 for Hindi-script Hindi/English replies and v3 otherwise. Set an explicit model to override. |
+| `SARVAM_API_KEY` | — | Enables Sarvam audio for Kiki’s chat notes and calls, including in demo mode |
+| `SARVAM_TTS_SPEAKER` | — | Bulbul v3 speaker ID (default `priya`) |
 | `SILENCE_END_MS` | `1500` | Silence that ends your turn on a call (longer automatically for unfinished sentences) |
 | `STT_MIN_CONFIDENCE` | `0.6` | Below this recognition confidence Kiki asks you to repeat ("Thoda shor hai…") |
 | `MAX_CALL_SECONDS` | `600` | Calls end automatically after this |
@@ -91,10 +94,10 @@ Every variable is optional. Placeholder values copied unchanged from `.env.examp
 | --- | --- | --- |
 | Kiki's replies on a call | Scripted conversation per language pair, with *try saying* hints | LLM: replies to what you said, recasts mistakes, remembers facts |
 | Onboarding | Keyword detection (romanised, Devanagari, Tamil, Kannada) | The LLM reads the answer, keywords fill gaps |
-| Voice notes after onboarding | Kiki offers a call | Kiki answers them |
+| Voice notes after onboarding | Guided practice prompts | Kiki answers them |
 | Words, recap, language dial | ✅ (seeded by the script) | ✅ (from the LLM's word lists) |
 | Guardrails, helpline, noise and silence handling | ✅ | ✅, plus the LLM flags self-harm risk the keywords miss |
-| Speech-to-text / text-to-speech | Browser (Chrome) | Browser (Chrome); Sarvam not built yet |
+| Speech-to-text / text-to-speech | Browser (Chrome) | Browser recognition; ElevenLabs or Sarvam playback when configured |
 
 `GET /api/status` reports which features are on, without ever exposing key values.
 
@@ -160,7 +163,7 @@ docs/    IMPLEMENTATION_PLAN.md  DEPLOY.md  screenshots/
 | --- | --- |
 | Mic doesn't work | Use Chrome, allow the microphone (icon left of the address bar), and use `localhost` or HTTPS. |
 | Kiki's voice is silent (Chrome on macOS) | Chrome's speech engine can get stuck. Kiki retries with other voices and tells you if it's stuck; quitting Chrome fully (Cmd+Q) fixes it. To test without quitting: `open -na "Google Chrome" --args --user-data-dir="$HOME/kiki-chrome" http://localhost:3000` |
-| Kiki's voice sounds bad | ⋮ → **Kiki's voice** lists your browser's voices with previews (female Indian-English voices first). |
+| Kiki's voice sounds bad | ⋮ → **Kiki's voice** lets you preview available voices. Enable the two local Hindi voice settings in .env.example and run `docker compose up -d --build` to offer Asha, Meera and Kabir. |
 | Your English voice notes appear in Hindi script | Tap the language pill next to the mic until it says **English**. |
 | Kiki cuts you off / waits too long | Pause slightly longer, or tap **Done talking**. Tune `SILENCE_END_MS`. |
 | "Thoda shor hai" when you spoke clearly | Chrome gave low confidence: lower `STT_MIN_CONFIDENCE` (e.g. `0.4`). |
@@ -172,6 +175,12 @@ Everything is stored in your own SQLite database (`DATA_DIR`). Chrome's speech r
 
 ## Limitations and next steps
 
-- Sarvam speech-to-text and text-to-speech (natural Indian voices, better recognition of learner speech) are planned but not built: the browser's speech is used.
+- Voice input defaults to browser recognition. Choose ElevenLabs transcription in chat to transcribe while speaking. If the live connection fails, Kiki submits the recorded clip on release. With an ElevenLabs or Sarvam key, Kiki streams synthesized MP3 audio and uses the selected browser voice as a backup. Run `docker compose exec app npm run voice:prepare` to synthesize the fixed greeting, language-goal questions and call prompts in advance. This uses provider quota and saves the recordings under `DATA_DIR/fixed-speech`. Without preparation, they are generated on first playback.
 - Real WhatsApp calling, scheduled daily calls and reminders, multi-user accounts and payments are out of scope for this prototype.
 - More language pairs, and open-source speech models to bring the cost per minute down.
+
+### Conversation settings and timing
+
+In Settings, **Explain things in** sets the coaching language independently of the language pair. Learners can also say “explain in Hindi” or “हिंदी में समझाओ”. Practice invitations remember the phrase until the learner accepts or postpones it.
+
+For voice turns, the browser records a Performance entry named `kiki-turn-to-playback` when playback starts. In DevTools, run `performance.getEntriesByName('kiki-turn-to-playback')` to see the total and the end detection, transcription, reply and audio startup durations in milliseconds. On calls the starting point is the last detected speech. For held voice notes it is microphone release. The speech response includes a `Server-Timing` synthesis metric; local voices may already be generating while Claude finishes the turn.

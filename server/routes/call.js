@@ -1,4 +1,5 @@
 // POST /api/call/start, POST /api/call/end
+import { callPrompts } from '../services/callPrompts.js';
 import { Router } from 'express';
 import { users, messages, calls } from '../db.js';
 import { config } from '../config.js';
@@ -19,25 +20,26 @@ router.post('/start', wrap(async (req, res) => {
   const user = users.get(req.body?.userId);
   if (!user) return res.status(404).json({ error: 'user_not_found' });
   const pu = publicUser(user);
-  if (!pu.pair) return res.status(409).json({ error: 'not_onboarded' });
+  if (pu.step !== 'ready') return res.status(409).json({ error: 'not_onboarded' });
 
   calls.closeOpen(user.id);
   const call = calls.create(user.id);
   // Kiki speaks first: an LLM greeting (using what she remembers), or the demo script's opener.
   const first = await greeting({ user, pair: pu.pair, callId: call.id, dial: user.dial });
-  const msg = messages.add({ userId: user.id, callId: call.id, role: 'kiki', text: first.reply, kind: 'call', meta: { recasts: [] } });
+  const msg = messages.add({ userId: user.id, callId: call.id, role: 'kiki', text: first.reply, kind: 'call', meta: { recasts: [], speechText: first.speechText } });
 
   res.json({
     callId: call.id,
     startedAt: call.started_at,
+    prompts: callPrompts(pu),
     user: pu,
     dial: user.dial,
-    kiki: { id: msg.id, text: msg.text, recasts: [] },
+    kiki: { id: msg.id, text: msg.text, speechParts: msg.speechParts, recasts: [] },
     // Scripted call (no LLM key): the screen shows what to say next.
     demoMode: demoMode(),
     suggestion: demoMode() ? first.suggest : null,
     llmError: first.llmError || null,
-    maxCallSeconds: config.behaviour.maxCallSeconds,
+    maxCallSeconds: Math.min(config.behaviour.maxCallSeconds, (user.daily_minutes || 10) * 60),
     silenceEndMs: config.behaviour.silenceEndMs,
   });
 }));

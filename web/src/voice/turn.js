@@ -100,6 +100,8 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
   }
 
   async function finish() {
+    const detected = performance.now();
+    const silence = vad?.heardSpeech ? vad.silentForMs : 0;
     if (finished) return;
     finished = true;
     clearInterval(check);
@@ -119,6 +121,7 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
       text,
       confidence: confidences.length ? confidences.reduce((a, b) => a + b, 0) / confidences.length : null,
       audioBlob,
+      timing: { released: detected - silence, detected },
       durationMs: performance.now() - t0,
       heardSpeech: vad ? vad.heardSpeech : Boolean(text),
       aborted,
@@ -132,7 +135,7 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
     const now = performance.now();
     const text = currentText();
     const hasText = Boolean(text);
-    const need = silenceNeeded(text, silenceEndMs);
+    const need = useStt ? silenceNeeded(text, silenceEndMs) : silenceEndMs;
     const vadOver = Boolean(vad) && vad.silentForMs >= need;
     // Recognition has words and nothing new for a while (and the mic isn't hearing speech —
     // unless it's been long enough that the "speech" is probably background noise).
@@ -151,13 +154,14 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
     startRecognition();
   } catch {
     sttError = 'start-failed';
+    finish();
   }
 
   return {
     done,
     // "Done talking": end the turn now and keep what was said.
     finishNow() {
-      if (currentText()) finish();
+      if (currentText() || (!useStt && vad?.heardSpeech)) finish();
     },
     // Has the person made any sound or said any words yet? (for silence prompts)
     heard() {

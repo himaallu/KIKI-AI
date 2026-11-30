@@ -3,6 +3,8 @@ import path from 'node:path';
 import express from 'express';
 import { config, featureStatus } from './config.js';
 import { dbPath } from './db.js';
+import transcribeRouter from './routes/transcribe.js';
+import speechRouter from './routes/speech.js';
 import statusRouter from './routes/status.js';
 import userRouter from './routes/user.js';
 import turnRouter from './routes/turn.js';
@@ -15,6 +17,8 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '10mb' })); // room for base64 audio later
 
 // ---- API ----
+app.use('/api/transcribe', transcribeRouter);
+app.use('/api/speech', speechRouter);
 app.use('/api/status', statusRouter);
 app.use('/api/user', userRouter);
 app.use('/api/turn', turnRouter);
@@ -47,5 +51,5 @@ app.listen(config.port, () => {
   console.log(`KIKI listening on http://localhost:${config.port}`);
   console.log(`  db:  ${dbPath}`);
   console.log(`  llm: ${s.llm === 'not_set' ? 'LLM key not set → demo mode' : `${s.llm} (${s.llmModel})${config.llm.dailyLimit ? `, daily limit ${config.llm.dailyLimit}` : ''}`}`);
-  console.log(`  voice: browser${s.sarvamKeySet ? ' (SARVAM_API_KEY is set, but Sarvam voice is not built yet)' : ' (SARVAM_API_KEY key not set)'}`);
+  console.log(`  voice: browser recognition, ${s.tts} playback`);
 });

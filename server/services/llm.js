@@ -14,7 +14,38 @@ export class LlmError extends Error {
   }
 }
 
-async function post(url, headers, body) {
+// Read the forced tool call as it arrives. Only a complete, decoded reply string
+// is eligible for local synthesis. Delivery still waits for the validated turn.
+async function readToolStream(response, onReply) {
+  let buffer = '', input = '', inputTokens = 0, outputTokens = 0, announced = false, stopped = false;
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    buffer += chunk;
+    let newline;
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (!line.startsWith('data:')) continue;
+      const event = JSON.parse(line.slice(5));
+      if (event.type === 'error') throw new LlmError('Claude stream failed');
+      if (event.type === 'message_stop') stopped = true;
+      inputTokens = event.message?.usage?.input_tokens ?? inputTokens;
+      outputTokens = event.usage?.output_tokens ?? outputTokens;
+      if (event.delta?.type !== 'input_json_delta') continue;
+      input += event.delta.partial_json;
+      if (!announced) {
+        const match = input.match(/"reply"\s*:\s*("(?:[^"\\]|\\.)*")/u);
+        if (match) {
+          announced = true;
+          onReply(JSON.parse(match[1]));
+        }
+      }
+    }
+  }
+  if (!stopped) throw new LlmError('Incomplete Claude stream');
+  return { text: input, inputTokens, outputTokens };
+}
+
+async function post(url, headers, body, onReply) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
@@ -24,6 +55,7 @@ async function post(url, headers, body) {
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
+    if (res.ok && onReply) return await readToolStream(res, onReply);
     const text = await res.text();
     let data = null;
     try {
@@ -109,20 +141,28 @@ const providers = {
     };
   },
 
-  async anthropic({ system, messages, temperature, maxTokens }) {
+  async anthropic({ system, messages, schema, temperature, maxTokens, onReply }) {
     const data = await post(
       'https://api.anthropic.com/v1/messages',
       { 'x-api-key': config.llm.apiKey, 'anthropic-version': '2023-06-01' },
       {
         model: config.llm.model,
         max_tokens: maxTokens,
-        temperature,
+        ...(onReply && {stream: true}),
+        ...(config.llm.model.startsWith('claude-haiku-5-5') ? { thinking: { type: 'disabled' } } : { temperature }),
         system,
+        ...(schema && {
+          tools: [{ name: 'send_reply', ...(onReply && {eager_input_streaming: true}), description: 'Return the structured Kiki response.', input_schema: schema }],
+          tool_choice: { type: 'tool', name: 'send_reply' },
+        }),
         messages: alternate(messages).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text })),
       },
+      onReply,
     );
+    if (onReply) return data;
+    const reply = data?.content?.find(block => block.type === 'tool_use' && block.name === 'send_reply');
     return {
-      text: (data?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''),
+      text: reply ? JSON.stringify(reply.input) : (data?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''),
       inputTokens: data?.usage?.input_tokens || 0,
       outputTokens: data?.usage?.output_tokens || 0,
     };
@@ -161,7 +201,7 @@ export function parseJsonLoose(text) {
  * @param {string} o.purpose  label for logs ("call reply", "greeting", "onboarding")
  * @returns {Promise<{ json: object|null, raw: string }>}
  */
-export async function generateJSON({ system, messages, schema, purpose, maxTokens = 400, temperature = config.llm.temperature }) {
+export async function generateJSON({ system, messages, schema, purpose, onReply, maxTokens = 400, temperature = config.llm.temperature }) {
   if (!config.llm.enabled) throw new LlmError('LLM key not set');
   if (dailyLimitReached()) throw new LlmError('LLM_DAILY_LIMIT reached', { rateLimited: true });
   const call = providers[config.llm.provider];
@@ -170,7 +210,7 @@ export async function generateJSON({ system, messages, schema, purpose, maxToken
     const t0 = Date.now();
     let out;
     try {
-      out = await call({ system, messages, schema, temperature, maxTokens });
+      out = await call({ system, messages, schema, temperature, maxTokens, onReply });
     } catch (e) {
       const today = countRequest({ ok: false, rateLimited: e.rateLimited });
       console.warn(`[llm] ${config.llm.provider} ${purpose} failed (${e.status || ''} ${e.message}) · ${today} requests today`);

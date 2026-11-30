@@ -6,9 +6,9 @@ export function bannerMessages(status, error, usage) {
   if (error) return [{ tone: 'error', text: 'Server not reachable — retrying…' }];
   if (!status) return [];
   const out = [];
-  if (status.llm === 'not_set') out.push({ tone: 'info', text: 'Demo mode — LLM key not set' });
-  if (!status.sarvamKeySet) {
-    out.push({ tone: 'info', text: 'Browser voice in use — SARVAM_API_KEY key not set' });
+
+  if (status.tts === 'browser') {
+    out.push({ tone: 'info', text: 'Browser voice in use — speech provider key not set' });
   }
   if (usage?.enabled) {
     const name = PROVIDER_NAME[usage.provider] || 'AI';

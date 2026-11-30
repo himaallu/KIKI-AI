@@ -5,10 +5,12 @@ import MicButton from '../components/MicButton.jsx';
 import MessageBubble, { PendingBubble } from '../components/MessageBubble.jsx';
 import QuickReplies from '../components/QuickReplies.jsx';
 import Toast from '../components/Toast.jsx';
+import PracticeVoices, { voices, voiceFor } from '../components/PracticeVoices.jsx';
 import VoicePicker from '../components/VoicePicker.jsx';
 import UsageSheet from '../components/UsageSheet.jsx';
 import HelplineOverlay from '../components/HelplineOverlay.jsx';
 import { browserSttSupported } from '../voice/browserStt.js';
+import { speechUrl, playableNote } from '../voice/speechUrl.js';
 import * as player from '../voice/player.js';
 
 const MIC_LANGS = [
@@ -69,9 +71,15 @@ function useElapsed(running) {
   return ms;
 }
 
-export default function ChatScreen({ status, statusError, usage, user, messages, pending, onSend, onReset, onStartCall, onOpenWords, onNextDay, onOpenSettings, voicePickerRequest }) {
-  const { playingId, progress } = usePlayer();
+export default function ChatScreen({ status, statusError, usage, user, messages, pending, onSend, onReset, onUserChange, onStartCall, onOpenWords, onNextDay, onOpenSettings, voicePickerRequest }) {
+  const { playingId, progress, source } = usePlayer();
+  const provider = { elevenlabs: 'ElevenLabs', sarvam: 'Sarvam' }[status?.tts];
+  const sample = messages.findLast(m => m.role === 'kiki' && m.meta?.voice);
   const [toast, setToast] = useState(null);
+  const [cloudMic, setCloudMic] = useState(() => store.get('kiki_cloud_mic', false));
+  const cloudAvailable = status?.tts === 'elevenlabs' && typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+  const [draft, setDraft] = useState('');
+  const [micError, setMicError] = useState('');
   const [recording, setRecording] = useState(false);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
@@ -128,13 +136,14 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
   };
 
   const playMessages = useCallback(
-    (list) => {
+    (list, timing) => {
       const voiced = list.filter((m) => m.role === 'kiki' && m.meta?.voice);
       if (!voiced.length) return;
-      player.play(voiced.map((m) => ({ id: m.id, text: m.text })));
+      const local = status?.localHindiVoices && voiceFor(user) !== 'provider';
+      player.play(voiced.flatMap(m => playableNote(user.id, m, local || ['elevenlabs','sarvam'].includes(status?.tts), local, timing)));
       markHeard(voiced.map((m) => m.id));
     },
-    [markHeard],
+    [markHeard, status?.tts, status?.localHindiVoices, user],
   );
 
   // Kiki's newest voice notes nobody has heard yet (e.g. the greeting on first visit).
@@ -152,7 +161,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
 
   // Browsers block audio until the first tap: play unheard notes on the first tap anywhere.
   useEffect(() => {
-    if (unlocked.current || !unheardTail.length) return undefined;
+    if (user?.step !== 'ready' || unlocked.current || !unheardTail.length) return undefined;
     const onFirstTap = (e) => {
       unlock();
       document.removeEventListener('pointerdown', onFirstTap, true);
@@ -161,7 +170,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
     };
     document.addEventListener('pointerdown', onFirstTap, true);
     return () => document.removeEventListener('pointerdown', onFirstTap, true);
-  }, [unheardTail, playMessages]);
+  }, [unheardTail, playMessages, user?.step]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -183,12 +192,14 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
     [showToast],
   );
 
-  const send = async (body) => {
+  const send = async (body, timing) => {
     unlock();
     try {
+      if (timing) timing.transcribed = performance.now();
       const res = await onSend(body);
-      playMessages(res.messages || []);
-      if (res.action === 'start_call') onStartCall?.();
+      if (timing) timing.reply = performance.now();
+      if (user?.step === 'ready' || (body.text && body.input !== 'typed')) playMessages(res.messages || [], timing);
+      if (res.action === 'start_call') onStartCall?.(Boolean(cloudAvailable && cloudMic));
       if (res.action === 'show_helpline') setHelpline(res.helpline || { name: 'Tele-MANAS', number: '14416' });
     } catch {
       showToast('Could not reach Kiki. Check the server and try again.');
@@ -201,28 +212,38 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
   }, [messages]);
 
   const step = user?.step;
-  const chips =
+  const options = {
+    profession: ['Student', 'Working professional', 'Prefer not to say'],
+    proficiency: ['Starting out', 'Basic conversation', 'Comfortable'],
+    minutes: ['5 minutes', '10 minutes', '15 minutes', '20 minutes'],
+  };
+  const topic = { language: 'Your languages', profession: 'Daily life', goal: 'Your purpose', proficiency: 'Speaking comfort', minutes: 'Daily practice' };
+  const lastReply = messages.at(-1)?.meta;
+  const chips = lastReply?.practiceInvite && !lastReply.answered ? {
+    options: [{value:'Yes, please', label:'Try the phrase'}, {value:'Maybe later', label:'Maybe later'}],
+    pick: text => send({text, input:'typed'}),
+  } : lastReply?.listening || lastReply?.freeReply ? null :
     step === 'language'
       ? { label: 'Or tap your language pair:', options: PAIR_CHIPS, pick: (v) => send({ pair: v }) }
-      : step === 'goal' && !browserSttSupported
-        ? { label: 'Why do you want to learn?', options: GOAL_CHIPS, pick: (v) => send({ goal: v }) }
-        : null;
-
-  const hint = !browserSttSupported
-    ? 'Voice needs Google Chrome'
-    : step === 'language'
-      ? 'Hold the mic: which language, and why?'
       : step === 'goal'
-        ? 'Hold the mic: why do you want to learn?'
-        : 'Hold the mic to send a voice note';
+        ? { label: 'Why do you want to learn?', options: GOAL_CHIPS, pick: (v) => send({ goal: v }) }
+        : options[step] ? { options: options[step].map(label => ({ value: label, label })), pick: text => send({ text, input: 'typed' }) } : null;
 
   const seconds = Math.floor(elapsed / 1000);
 
   return (
-    <div className="relative flex h-full flex-col">
+    <div className="kiki-workspace">
+      <aside className="practice-sidebar">
+        <h1>Kiki</h1>
+        <p>{user?.target_lang ? user.target_lang + ' practice' : 'Speaking practice'}</p>
+        <dl>{[['Language', user?.target_lang], ['Daily life', user?.profession === 'Skipped' ? 'Skipped' : user?.profession], ['Purpose', user?.goal], ['Speaking level', user?.proficiency], ['Daily time', user?.daily_minutes && user.daily_minutes+' min']].map(([label, value]) =>
+          <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>
+        <button onClick={() => setVoicePickerOpen(true)}>♪　{status?.localHindiVoices ? voices[voiceFor(user)] : 'Practice voice'}</button>
+      </aside>
+      <div className="relative flex min-h-0 min-w-0 flex-col overflow-hidden">
       <ChatHeader
-        subtitle={pending ? 'recording audio…' : 'online'}
-        onCall={user?.step === 'ready' ? () => onStartCall?.() : undefined}
+        subtitle={pending ? 'Replying…' : topic[step] || 'Speaking practice'}
+        onCall={user?.step === 'ready' ? () => onStartCall?.(Boolean(cloudAvailable && cloudMic)) : undefined}
         menu={[
           ...(user?.step === 'ready' ? [{ label: 'My words', onClick: () => onOpenWords?.() }] : []),
           { label: 'Settings', onClick: () => onOpenSettings?.() },
@@ -252,19 +273,16 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
 
       <main className="chat-wallpaper flex-1 overflow-y-auto px-3 py-3" aria-label="Chat with Kiki">
         <div className="flex flex-col gap-1.5">
-          <div className="mx-auto mb-1 w-fit rounded-md bg-white/90 px-3 py-1 text-xs text-wa-muted shadow-sm">Today</div>
-          <div className="mx-auto mb-2 max-w-[90%] rounded-md bg-wa-notice px-3 py-2 text-center text-xs leading-snug text-[#54656F] shadow-sm">
-            Kiki is your practice friend. No scores, no judging — just talk.
-          </div>
-
+          <div className="chat-tools"><span>{topic[step] || (user?.daily_minutes ? user.daily_minutes+' min practice' : 'Practice')}</span><button onClick={() => setVoicePickerOpen(true)}>♪　Choose voice</button></div>
           {messages.map((m) => (
             <div key={m.id} className="flex flex-col" data-noautoplay={m.role === 'kiki' ? '' : undefined}>
               <MessageBubble
                 message={m}
                 playing={playingId === m.id}
+                playbackLabel={source === 'provider' ? (status?.hindiDemoAudio && user?.pair === 'hi-en' ? 'Kiki audio' : provider) : 'Browser voice'}
                 progress={progress}
                 onPlay={(msg) => (playingId === msg.id ? player.stop() : playMessages([msg]))}
-                liveOfferId={pending ? null : liveOfferId}
+                liveOfferId={pending || step !== 'ready' ? null : liveOfferId}
                 onAnswerOffer={(msg, ans) => send({ action: ans === 'yes' ? 'call_yes' : 'call_not_now', messageId: msg.id })}
                 onOpenWords={onOpenWords}
               />
@@ -275,7 +293,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
         </div>
       </main>
 
-      {!recording && unheardTail.length > 0 && !audioUnlocked && (
+      {step === 'ready' && !recording && unheardTail.length > 0 && !audioUnlocked && (
         <div className="pointer-events-none absolute inset-x-0 top-32 z-10 flex justify-center">
           <div className="animate-pulse rounded-full bg-wa-header/90 px-3 py-1.5 text-xs text-white shadow">
             🔊 Tap anywhere to hear Kiki
@@ -287,6 +305,14 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
         <QuickReplies label={chips.label} options={chips.options} onPick={chips.pick} disabled={pending} />
       )}
 
+      {cloudAvailable && !recording && (
+        <button type="button" disabled={pending} className="bg-white px-4 py-2 text-sm text-wa-teal" onClick={() => {
+          setCloudMic(!cloudMic);
+          store.set('kiki_cloud_mic', !cloudMic);
+          setMicError('');
+        }}>{cloudMic ? 'Using ElevenLabs transcription · Switch to browser' : 'Use ElevenLabs transcription for voice notes and calls'}</button>
+      )}
+      {micError && <p role="status" className="bg-wa-notice px-4 py-2 text-sm text-wa-ink">{micError}</p>}
       <footer className="flex items-center gap-2 bg-[#F0F2F5] px-3 pt-2 pb-safe" data-noautoplay="">
         <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full bg-white px-3">
           {recording ? (
@@ -308,32 +334,39 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
               >
                 {langInfo.label}
               </button>
-              <span className="truncate text-sm text-wa-muted">{hint}</span>
+              <form className="min-w-0 flex-1" onSubmit={e => { e.preventDefault(); if (draft.trim() && !pending) { send({ text: draft.trim(), input: 'typed' }); setDraft(''); } }}>
+                <input className="w-full bg-transparent text-sm outline-none" aria-label="Your reply" placeholder="Type a reply or hold the mic" value={draft} onChange={e => setDraft(e.target.value)} maxLength={1000} />
+              </form>
             </>
           )}
         </div>
-        <MicButton
+        {draft.trim() && !recording ? <button className="send-reply" disabled={pending} onClick={() => { send({ text: draft.trim(), input: 'typed' }); setDraft(''); }}>Send</button> : <MicButton
+          cloudUserId={cloudAvailable && cloudMic ? user?.id : null}
           lang={lang}
           disabled={pending || !user}
           onStart={() => {
+            setMicError('');
             player.stop(); // never record while Kiki is talking
             setInterim('');
             setRecording(true);
           }}
           onInterim={setInterim}
           onCancel={() => setRecording(false)}
-          onError={showToast}
-          onResult={({ text, confidence, durationMs }) => {
+          onError={setMicError}
+          onResult={({ text, confidence, durationMs, releasedAt }) => {
             setRecording(false);
-            send({ text, sttConfidence: confidence, sttLang: lang, durationMs: Math.round(durationMs) });
+            send({ text, sttConfidence: confidence, sttLang: lang, durationMs: Math.round(durationMs) }, { released: releasedAt });
           }}
-        />
+        />}
       </footer>
 
-      <VoicePicker open={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />
+      {voicePickerOpen && status?.localHindiVoices && user ? <PracticeVoices user={user} onUserChange={onUserChange} playingId={playingId} onClose={() => setVoicePickerOpen(false)} /> : <VoicePicker provider={provider} playingId={playingId} sample={sample && user && {
+        id: 'provider-preview', text: sample.text, audioUrl: speechUrl(user.id, { message: sample.id, preview: 'provider' }), providerOnly: true,
+      }} open={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />}
       <UsageSheet open={usageOpen} onClose={() => setUsageOpen(false)} />
       <HelplineOverlay helpline={helpline} onClose={() => setHelpline(null)} />
       <Toast message={toast} />
+      </div>
     </div>
   );
 }
