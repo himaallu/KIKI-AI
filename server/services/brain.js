@@ -5,7 +5,7 @@ import { generateJSON } from './llm.js';
 import { dailyLimitReached } from './usage.js';
 import { demoLine } from './demoScript.js';
 import { PAIRS } from './languages.js';
-import { buildKikiPrompt, greetingInstruction, KIKI_SCHEMA, ONBOARDING_PROMPT, ONBOARDING_SCHEMA } from '../prompts/kiki.js';
+import { buildKikiPrompt, greetingInstruction, KIKI_SCHEMA, MEMORY_CATEGORIES, ONBOARDING_PROMPT, ONBOARDING_SCHEMA } from '../prompts/kiki.js';
 
 const FALLBACK = {
   Hindi: {
@@ -28,10 +28,34 @@ const strings = (list, max = 8) =>
     .filter((w) => w && w.length < 60)
     .slice(0, max);
 
+// Facts come back as { fact, category, about } (older answers: plain strings).
+function memoryFacts(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((f) => (typeof f === 'string' ? { fact: f } : f || {}))
+    .map((f) => ({
+      fact: String(f.fact || '').trim(),
+      category: MEMORY_CATEGORIES.includes(f.category) ? f.category : null,
+      about: String(f.about || '').trim().slice(0, 40) || null,
+    }))
+    .filter((f) => f.fact && f.fact.length < 160)
+    .slice(0, 3);
+}
+
+// A friend keeps the conversation going: if the reply ends on a statement, add the follow-up
+// question the model gave (it sometimes forgets to put it in the reply itself).
+function withFollowUp(reply, question, ending) {
+  if (!reply || ending || /[?？]/.test(reply)) return reply;
+  const q = String(question || '').trim();
+  if (!q) return reply;
+  const asked = /[?？]$/.test(q) ? q : `${q}?`;
+  return `${reply.replace(/\s+$/, '')}${/[.!।]$/.test(reply.trim()) ? '' : '.'} ${asked}`;
+}
+
 // Make the model's JSON safe to use whatever it returned.
 function normalise(json, raw) {
   let reply = typeof json?.reply === 'string' ? json.reply.trim() : '';
   if (!reply && raw && !raw.trim().startsWith('{')) reply = raw.trim(); // plan: fall back to the raw text
+  reply = withFollowUp(reply, json?.follow_up_question, Boolean(json?.call_should_end) || Boolean(json?.self_harm_risk));
   return {
     reply: reply.slice(0, 500),
     recasts: (Array.isArray(json?.recasts) ? json.recasts : [])
@@ -40,7 +64,7 @@ function normalise(json, raw) {
       .slice(0, 3),
     target_words_user_used_correctly: strings(json?.target_words_user_used_correctly).map((w) => w.toLowerCase()),
     target_words_kiki_introduced: strings(json?.target_words_kiki_introduced).map((w) => w.toLowerCase()),
-    new_memory_facts: strings(json?.new_memory_facts, 3),
+    new_memory_facts: memoryFacts(json?.new_memory_facts),
     user_struggling: Boolean(json?.user_struggling),
     call_should_end: Boolean(json?.call_should_end),
     self_harm_risk: Boolean(json?.self_harm_risk),
@@ -68,7 +92,7 @@ async function askLlm({ user, callId, dial, purpose, extraUserLine }) {
   // Corrections in every reply feel like a teacher: if the last one corrected, this one won't.
   const lastKiki = [...recent].reverse().find((m) => m.role === 'kiki');
   const justCorrected = lastKiki?.meta?.recasts?.length > 0;
-  const system = buildKikiPrompt({ user, dial, memoryFacts: facts, knownWords: words.known(user.id) });
+  const system = buildKikiPrompt({ user, dial, memoryFacts: facts, knownWords: words.known(user.id), subjects: memory.subjects(user.id) });
   const history = recent.map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
   // The note goes on the newest message: models follow it far more reliably there than in the prompt.
   const last = history[history.length - 1];
@@ -80,7 +104,7 @@ async function askLlm({ user, callId, dial, purpose, extraUserLine }) {
     const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, purpose, maxTokens: 400 });
     const out = normalise(json, raw);
     if (!out.reply) return fallback(user, 'error');
-    memory.add(user.id, out.new_memory_facts);
+    memory.add(user.id, out.new_memory_facts, callId);
     return out;
   } catch (e) {
     return fallback(user, e.rateLimited ? 'quota' : 'error');
@@ -112,12 +136,19 @@ export async function chatReply({ user }) {
   if (demoMode()) return null;
   const facts = memory.list(user.id);
   const system =
-    buildKikiPrompt({ user, dial: user.dial, memoryFacts: facts, knownWords: words.known(user.id) }) +
+    buildKikiPrompt({ user, dial: user.dial, memoryFacts: facts, knownWords: words.known(user.id), subjects: memory.subjects(user.id) }) +
     '\n\nYou are replying to a voice note in a WhatsApp chat (not a call). Keep it to 1-2 short sentences. call_should_end is always false.';
   // Recent voice notes AND recent call turns, so Kiki remembers what you just talked about on the call.
-  const history = messages.listRecentTalk(user.id, 14).map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
+  const recent = messages.listRecentTalk(user.id, 14);
+  const history = recent.map((m) => ({ role: m.role === 'user' ? 'user' : 'kiki', text: m.text }));
+  // Same as on calls: never correct two voice notes in a row.
+  const lastKiki = [...recent].reverse().find((m) => m.role === 'kiki');
+  const last = history[history.length - 1];
+  if (lastKiki?.meta?.recasts?.length > 0 && last?.role === 'user') {
+    last.text += '\n\n(Note for Kiki: you corrected them last time, so this reply must have NO correction and recasts: []. Just react and chat.)';
+  }
   try {
-    const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, purpose: 'voice note reply', maxTokens: 300 });
+    const { json, raw } = await generateJSON({ system, messages: history, schema: KIKI_SCHEMA, purpose: 'voice note reply', maxTokens: 400 });
     const out = normalise(json, raw);
     if (!out.reply) return null;
     memory.add(user.id, out.new_memory_facts);
@@ -144,7 +175,7 @@ export async function greeting({ user, pair, callId, dial }) {
 export async function reply({ user, pair, callId, dial, kikiTurnsSoFar }) {
   if (demoMode()) {
     const line = demoLine(pair, kikiTurnsSoFar);
-    memory.add(user.id, line.new_memory_facts); // so "Simulate next day" can remember things in demo mode too
+    memory.add(user.id, line.new_memory_facts, callId); // so "Simulate next day" can remember things in demo mode too
     return { ...line, call_should_end: line.isLast, demo: true };
   }
   return askLlm({ user, callId, dial, purpose: 'call reply' });

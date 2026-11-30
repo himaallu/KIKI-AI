@@ -83,6 +83,13 @@ export function dbHealthy() {
 // ---- Migrations for databases created by earlier versions ----
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
 if (!userCols.includes('onboarding_step')) db.exec('ALTER TABLE users ADD COLUMN onboarding_step TEXT'); // name → language → goal → level → calltime → ready
+// Memory facts carry a category ("people", "work_study"…), what they're about ("Boss") and
+// where Kiki heard them, for the memory map.
+const factCols = db.prepare('PRAGMA table_info(memory_facts)').all().map((c) => c.name);
+if (!factCols.includes('category')) db.exec('ALTER TABLE memory_facts ADD COLUMN category TEXT');
+if (!factCols.includes('about')) db.exec('ALTER TABLE memory_facts ADD COLUMN about TEXT');
+if (!factCols.includes('call_id')) db.exec('ALTER TABLE memory_facts ADD COLUMN call_id INTEGER');
+
 const messageCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
 if (!messageCols.includes('meta')) db.exec('ALTER TABLE messages ADD COLUMN meta TEXT'); // JSON: voice note, buttons…
 
@@ -209,14 +216,31 @@ db.exec(`
 export const memory = {
   list: (userId, limit = 20) =>
     db.prepare('SELECT fact FROM memory_facts WHERE user_id = ? ORDER BY id DESC LIMIT ?').all(userId, limit).map((r) => r.fact).reverse(),
+  // Every fact with its category, subject and source, oldest first (memory map).
+  all: (userId) => db.prepare('SELECT * FROM memory_facts WHERE user_id = ? ORDER BY id').all(userId),
+  // The names Kiki already files facts under, so new facts reuse them ("Boss", not "My boss").
+  subjects: (userId, limit = 15) =>
+    db
+      .prepare("SELECT about FROM memory_facts WHERE user_id = ? AND about IS NOT NULL AND about != '' GROUP BY about ORDER BY MAX(id) DESC LIMIT ?")
+      .all(userId, limit)
+      .map((r) => r.about),
   // Adds facts that aren't already known (case-insensitive) and keeps the newest 40.
-  add: db.transaction((userId, facts) => {
+  // A fact is a string or { fact, category, about }.
+  add: db.transaction((userId, facts, callId = null) => {
     const known = new Set(memory.list(userId, 100).map((f) => f.toLowerCase()));
     for (const raw of facts || []) {
-      const fact = String(raw || '').trim().slice(0, 160);
+      const item = typeof raw === 'string' ? { fact: raw } : raw || {};
+      const fact = String(item.fact || '').trim().slice(0, 160);
       if (fact.length < 4 || known.has(fact.toLowerCase())) continue;
       known.add(fact.toLowerCase());
-      db.prepare('INSERT INTO memory_facts (user_id, fact, created_at) VALUES (?, ?, ?)').run(userId, fact, now());
+      db.prepare('INSERT INTO memory_facts (user_id, fact, category, about, call_id, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+        userId,
+        fact,
+        item.category || null,
+        item.about ? String(item.about).trim().slice(0, 40) : null,
+        callId,
+        now(),
+      );
     }
     db.prepare(
       'DELETE FROM memory_facts WHERE user_id = ? AND id NOT IN (SELECT id FROM memory_facts WHERE user_id = ? ORDER BY id DESC LIMIT 40)',

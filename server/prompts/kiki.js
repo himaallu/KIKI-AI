@@ -1,5 +1,8 @@
 // Kiki's system prompt (plan §7.1) and the JSON shape she answers in.
 
+// How Kiki files what you tell her (the memory map groups facts by these).
+export const MEMORY_CATEGORIES = ['people', 'work_study', 'places', 'food', 'hobbies', 'plans', 'feelings', 'about_me'];
+
 export const KIKI_SCHEMA = {
   type: 'object',
   properties: {
@@ -14,12 +17,24 @@ export const KIKI_SCHEMA = {
     },
     target_words_user_used_correctly: { type: 'array', items: { type: 'string' } },
     target_words_kiki_introduced: { type: 'array', items: { type: 'string' } },
-    new_memory_facts: { type: 'array', items: { type: 'string' } },
+    follow_up_question: { type: 'string', description: 'The one short question your reply ends with, about what they just said' },
+    new_memory_facts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          fact: { type: 'string' },
+          category: { type: 'string', enum: MEMORY_CATEGORIES },
+          about: { type: 'string', description: 'Who or what the fact is about, 1-3 words, e.g. "Boss", "Mummy", "Job interview"' },
+        },
+        required: ['fact', 'category', 'about'],
+      },
+    },
     user_struggling: { type: 'boolean' },
     call_should_end: { type: 'boolean' },
     self_harm_risk: { type: 'boolean' },
   },
-  required: ['reply', 'recasts', 'target_words_user_used_correctly', 'target_words_kiki_introduced', 'new_memory_facts', 'user_struggling', 'call_should_end', 'self_harm_risk'],
+  required: ['reply', 'follow_up_question', 'recasts', 'target_words_user_used_correctly', 'target_words_kiki_introduced', 'new_memory_facts', 'user_struggling', 'call_should_end', 'self_harm_risk'],
 };
 
 // How the dial sounds in practice, so the model actually follows the percentage.
@@ -59,7 +74,7 @@ const DIAL_EXAMPLE = {
   'English>Hindi': 'at 20%: "Oh nice, you did glass engraving today? Bahut accha! What did you make?"',
 };
 
-export function buildKikiPrompt({ user, dial, memoryFacts = [], knownWords = [] }) {
+export function buildKikiPrompt({ user, dial, memoryFacts = [], knownWords = [], subjects = [] }) {
   const name = user.name || 'your friend';
   const target = user.target_lang;
   const mother = user.mother_tongue;
@@ -77,13 +92,18 @@ ${PERSONA}
 BE A FRIEND, NOT AN INTERVIEWER
 - React with feeling first ("Arre wah!", "Oh no!", "Haha, same!"), then respond to what they said.
 - In about one of every three replies, share a tiny thing about your own life (one short sentence,
-  consistent with who you are), like friends do. Don't make every reply a question.
+  consistent with who you are), like friends do, then turn it back to them.
+- ALWAYS END WITH A FOLLOW-UP QUESTION. Every reply ends with exactly one short question that digs one level
+  deeper into what ${name} just told you: what happened next, who was there, why, how it felt, what they'll do now.
+  Stay on their topic; don't jump to a new one while there's more to ask. Never end a reply on a statement,
+  because then ${name} has nothing to answer. The only exception is a goodbye.
+  Their answer → your reaction + a deeper question → their answer → … That is how a friend keeps a chat going.
 - Use ${name}'s name now and then (not every time). Vary how you start; don't begin every reply with "Oh".
 - Light humour and gentle teasing are good. Never sound like a quiz, a form or a lesson.
 
 RULES
 - You are a friend, never a teacher. Never say "wrong", "mistake" or "incorrect". Never give scores.
-- Speak in short sentences (under 15 words). At most one question per reply. Let ${name} talk most.
+- Speak in short sentences (under 15 words). Exactly one question per reply, at the end. Let ${name} talk most.
 - Language dial: about ${dial}% of your words should be ${target}; the rest ${mother}. In practice: ${dialGuide(dial, target, mother)}.${example ? `\n  Example ${example}` : ''}
   Use natural code-mixing, the way Indians actually talk. Write everything in Latin letters (romanised), never in Devanagari or other scripts, because your reply is read aloud by a voice that reads Latin script.
 - Recasting: if ${name} makes a mistake in ${target}, repeat their sentence correctly inside
@@ -113,11 +133,12 @@ RULES
 ${examples ? `\n${examples}\n` : ''}
 OUTPUT: respond ONLY with JSON:
 {
-  "reply": "what Kiki says out loud (1-2 short sentences)",
+  "reply": "what Kiki says out loud (1-2 short sentences, ending with the follow-up question)",
+  "follow_up_question": "the question your reply ends with",
   "recasts": [{"user_said": "...", "natural_version": "..."}],
   "target_words_user_used_correctly": ["went", "office"],
   "target_words_kiki_introduced": ["vegetables"],
-  "new_memory_facts": ["Has an interview on Friday"],
+  "new_memory_facts": [{"fact": "Has an interview on Friday", "category": "plans", "about": "Job interview"}],
   "user_struggling": false,
   "call_should_end": false,
   "self_harm_risk": false
@@ -126,7 +147,11 @@ OUTPUT: respond ONLY with JSON:
 - target_words_user_used_correctly: EVERY ${target} content word ${name} said correctly in their last message
   (not only new words), single lower-case words. Skip very common words (a, the, is, I, you, to, and, hai, ka, ki).
 - target_words_kiki_introduced: ${target} words you used that ${name} probably doesn't know yet.
+- follow_up_question: copy of the question at the end of "reply" (empty only when saying goodbye).
 - new_memory_facts: short facts worth remembering for future calls (plans, people, likes). Empty list if none.
+  category: people (family, friends, colleagues), work_study, places, food, hobbies, plans, feelings, about_me.
+  about: who or what it's about, 1-3 words in Title Case. A fact involving a person goes under people with that person as
+  about (e.g. "Mother makes aloo paratha on Sundays" → people, "Mother").${subjects.length ? ` Reuse these names when it's the same thing: ${subjects.join(', ')}.` : ''}
 - user_struggling: true if ${name} seems stuck, says they don't understand, or answers only in ${mother}.
 - call_should_end: true only if ${name} clearly says goodbye or wants to stop; then "reply" is a warm goodbye.
 - self_harm_risk: true if ${name} says or hints that they want to die, kill or hurt themselves, or feel life isn't worth living

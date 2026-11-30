@@ -68,7 +68,7 @@ export default function MessageBubble({ message, playing, progress, onPlay, live
 
   if (message.meta?.recap) {
     return (
-      <div className="relative w-[88%] self-start rounded-lg rounded-tl-none bg-white px-3 pb-2 pt-2.5 shadow-[0_1px_0.5px_rgba(0,0,0,0.13)]">
+      <div className="relative w-[88%] md:max-w-[460px] self-start rounded-lg rounded-tl-none bg-white px-3 pb-2 pt-2.5 shadow-[0_1px_0.5px_rgba(0,0,0,0.13)]">
         <RecapCard recap={message.meta.recap} onOpenWords={onOpenWords} compact />
         <div className="mt-1 text-right text-[11px] text-wa-muted">{clock(message.created_at)}</div>
       </div>
@@ -95,7 +95,7 @@ export default function MessageBubble({ message, playing, progress, onPlay, live
   const isOffer = message.meta?.offer === 'call';
 
   const bubble =
-    'relative max-w-[85%] rounded-lg px-2 pb-1.5 pt-1.5 shadow-[0_1px_0.5px_rgba(0,0,0,0.13)] ' +
+    'relative max-w-[85%] md:max-w-[65%] rounded-lg px-2 pb-1.5 pt-1.5 shadow-[0_1px_0.5px_rgba(0,0,0,0.13)] ' +
     (mine ? 'self-end rounded-tr-none bg-wa-me' : 'self-start rounded-tl-none bg-white');
 
   const meta = (

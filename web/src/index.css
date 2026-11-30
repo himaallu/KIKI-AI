@@ -9,17 +9,36 @@ body,
 }
 
 body {
-  @apply bg-[#D1D7DB] text-wa-ink antialiased;
+  @apply bg-[#EAE6DF] text-wa-ink antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Subtle WhatsApp-style doodle texture on the chat wallpaper, drawn with CSS only. */
+/* WhatsApp-style doodle wallpaper (inline SVG, no image files). */
 .chat-wallpaper {
-  background-color: #ece5dd;
-  background-image: radial-gradient(rgba(0, 0, 0, 0.035) 1px, transparent 1px),
-    radial-gradient(rgba(0, 0, 0, 0.025) 1px, transparent 1px);
-  background-size: 22px 22px, 22px 22px;
-  background-position: 0 0, 11px 11px;
+  background-color: #efeae2;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' fill='none' stroke='%23111b21' stroke-opacity='.06' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 18h24a5 5 0 0 1 5 5v11a5 5 0 0 1-5 5H26l-7 6v-6h-5a5 5 0 0 1-5-5V23a5 5 0 0 1 5-5z'/%3E%3Cpath d='M104 30c-3-7-14-5-14 3 0 7 14 14 14 14s14-7 14-14c0-8-11-10-14-3z'/%3E%3Cpath d='M62 76l3 7 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z'/%3E%3Cpath d='M128 92v-16l14-3v16'/%3E%3Ccircle cx='125' cy='92' r='3'/%3E%3Ccircle cx='139' cy='89' r='3'/%3E%3Cpath d='M22 112a10 10 0 0 0 20 0v-6H22z'/%3E%3Cpath d='M42 108h4a3 3 0 0 1 0 6h-4'/%3E%3Cpath d='M28 100c0-3 3-3 3-6M34 100c0-3 3-3 3-6'/%3E%3Ccircle cx='96' cy='134' r='7'/%3E%3Cpath d='M96 127v-4M96 141v4M89 134h-4M103 134h4'/%3E%3Cpath d='M70 22l4 4M74 22l-4 4M146 14l4 4M150 14l-4 4M8 70l4 4M12 70l-4 4'/%3E%3Cpath d='M58 140c4-6 10-6 14 0'/%3E%3Ccircle cx='150' cy='140' r='2'/%3E%3Ccircle cx='84' cy='52' r='2'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+/* Memory map: nodes pop in one after another. */
+@keyframes kiki-pop {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes kiki-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.node-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kiki-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.edge-fade {
+  animation: kiki-fade 0.6s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .node-pop, .edge-fade { animation: none; }
 }
 
 /* Keep controls clear of the iPhone home bar / notch (viewport-fit=cover). */

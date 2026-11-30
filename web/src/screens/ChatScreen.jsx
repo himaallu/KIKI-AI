@@ -76,7 +76,7 @@ function useElapsed(running) {
   return ms;
 }
 
-export default function ChatScreen({ status, statusError, usage, user, messages, pending, onSend, onReset, onStartCall, onOpenWords, onNextDay, onOpenSettings, voicePickerRequest }) {
+export default function ChatScreen({ status, statusError, usage, user, messages, pending, onSend, onReset, onStartCall, onOpenWords, onNextDay, onOpenSettings, voicePickerRequest, onBack }) {
   const { playingId, progress } = usePlayer();
   const [toast, setToast] = useState(null);
   const [recording, setRecording] = useState(false);
@@ -242,6 +242,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
     <div className="relative flex h-full flex-col">
       <ChatHeader
         subtitle={pending ? 'recording audio…' : 'online'}
+        onBack={onBack}
         onCall={user?.step === 'ready' ? () => onStartCall?.() : undefined}
         menu={[
           ...(user?.step === 'ready' ? [{ label: 'My words', onClick: () => onOpenWords?.() }] : []),
@@ -270,7 +271,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
       />
       <StatusBanner status={status} error={statusError} usage={usage} />
 
-      <main className="chat-wallpaper flex-1 overflow-y-auto px-3 py-3" aria-label="Chat with Kiki">
+      <main className="chat-wallpaper flex-1 overflow-y-auto px-3 py-3 md:px-[6%] lg:px-[9%]" aria-label="Chat with Kiki">
         <div className="flex flex-col gap-1.5">
           <div className="mx-auto mb-1 w-fit rounded-md bg-white/90 px-3 py-1 text-xs text-wa-muted shadow-sm">Today</div>
           <div className="mx-auto mb-2 max-w-[90%] rounded-md bg-wa-notice px-3 py-2 text-center text-xs leading-snug text-[#54656F] shadow-sm">
@@ -307,7 +308,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
         <QuickReplies label={chips.label} options={chips.options} onPick={chips.pick} disabled={pending} />
       )}
 
-      <footer className="flex items-center gap-2 bg-[#F0F2F5] px-3 pt-2 pb-safe" data-noautoplay="">
+      <footer className="flex items-center gap-2 bg-wa-panel px-3 pt-2 pb-safe md:px-4" data-noautoplay="">
         <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full bg-white px-3">
           {recording ? (
             <>

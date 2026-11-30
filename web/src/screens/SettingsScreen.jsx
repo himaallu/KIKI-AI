@@ -39,8 +39,8 @@ export default function SettingsScreen({ user, onClose, onUserChange, onOpenVoic
 
   return (
     <div className="absolute inset-0 z-40 flex flex-col bg-[#F0F2F5]">
-      <header className="flex items-center gap-3 bg-wa-header px-2 py-3 text-white shadow">
-        <button type="button" onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label="Back to chat">
+      <header className="flex h-[60px] shrink-0 items-center gap-3 bg-wa-panel px-2 text-wa-ink md:border-l md:border-wa-line">
+        <button type="button" onClick={onClose} className="rounded-full p-2 text-wa-icon hover:bg-black/5" aria-label="Back to chat">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
             <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2Z" />
           </svg>

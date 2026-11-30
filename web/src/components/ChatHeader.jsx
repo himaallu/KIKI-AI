@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Avatar from './Avatar.jsx';
+import { BackIcon, CallsIcon, DotsIcon } from './Icons.jsx';
 
-export default function ChatHeader({ subtitle = 'online', menu = [], onCall }) {
+export default function ChatHeader({ subtitle = 'online', menu = [], onCall, onBack }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -13,47 +14,47 @@ export default function ChatHeader({ subtitle = 'online', menu = [], onCall }) {
   }, [open]);
 
   return (
-    <header className="relative z-20 flex items-center gap-3 bg-wa-header px-3 py-2.5 text-white shadow">
+    <header className="relative z-20 flex h-[60px] shrink-0 items-center gap-3 border-b border-wa-line bg-wa-panel px-3 text-wa-ink md:border-l">
+      {onBack && (
+        <button type="button" onClick={onBack} className="-ml-1 rounded-full p-1.5 text-wa-icon hover:bg-black/5 md:hidden" aria-label="Back to chats" data-noautoplay="">
+          <BackIcon size={22} />
+        </button>
+      )}
       <Avatar size={40} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-base font-semibold leading-tight">Kiki</div>
-        <div className="truncate text-xs leading-tight text-white/80">{subtitle}</div>
+        <div className="truncate text-xs leading-tight text-wa-muted">{subtitle}</div>
       </div>
       {onCall && (
         <button
           type="button"
           onClick={onCall}
-          className="rounded-full p-2 text-white/90 hover:bg-white/10"
+          className="rounded-full p-2 text-wa-icon hover:bg-black/5"
           aria-label="Call Kiki"
+          title="Voice call"
           data-noautoplay=""
         >
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-            <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" />
-          </svg>
+          <CallsIcon size={21} />
         </button>
       )}
       <div ref={ref} className="relative">
         <button
           type="button"
-          className="rounded-full p-2 text-white/90 hover:bg-white/10"
+          className="rounded-full p-2 text-wa-icon hover:bg-black/5"
           aria-label="Menu"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
         >
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-            <circle cx="12" cy="5" r="2" />
-            <circle cx="12" cy="12" r="2" />
-            <circle cx="12" cy="19" r="2" />
-          </svg>
+          <DotsIcon size={20} />
         </button>
         {open && (
-          <div className="absolute right-0 top-11 min-w-[180px] overflow-hidden rounded-md bg-white py-1 text-sm text-wa-ink shadow-lg" role="menu">
+          <div className="absolute right-0 top-11 min-w-[200px] overflow-hidden rounded-xl bg-white py-1.5 text-sm text-wa-ink shadow-lg" role="menu">
             {menu.map((item) => (
               <button
                 key={item.label}
                 type="button"
                 role="menuitem"
-                className="block w-full px-4 py-2.5 text-left hover:bg-black/5"
+                className="block w-full px-5 py-2.5 text-left hover:bg-wa-panel"
                 onClick={() => {
                   setOpen(false);
                   item.onClick();

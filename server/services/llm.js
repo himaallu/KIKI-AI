@@ -192,6 +192,11 @@ export async function generateJSON({ system, messages, schema, purpose, maxToken
         await new Promise((r) => setTimeout(r, (e.retryAfterMs ?? 3000) + 200));
         continue;
       }
+      // "Model overloaded" (500/503) is usually gone a moment later: try once more.
+      if ((e.status === 503 || e.status === 500) && attempt === 1) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
       throw e;
     }
     const today = countRequest({ ok: true, inputTokens: out.inputTokens, outputTokens: out.outputTokens });

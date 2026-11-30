@@ -12,29 +12,31 @@ function Dots({ n, of }) {
   );
 }
 
-export default function WordsScreen({ user, onClose }) {
+export default function WordsScreen({ user, onClose, embedded = false, refreshKey }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     api.words(user.id).then(setData).catch(() => setError(true));
-  }, [user.id]);
+  }, [user.id, refreshKey]);
 
   const target = user.target_lang || 'your new language';
 
   return (
-    <div className="absolute inset-0 z-40 flex flex-col bg-[#F0F2F5]">
-      <header className="flex items-center gap-3 bg-wa-header px-2 py-3 text-white shadow">
-        <button type="button" onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label="Back to chat">
+    <div className={`${embedded ? 'h-full' : 'absolute inset-0 z-40'} flex flex-col bg-[#F0F2F5]`}>
+      {!embedded && (
+      <header className="flex h-[60px] shrink-0 items-center gap-3 bg-wa-panel px-2 text-wa-ink md:border-l md:border-wa-line">
+        <button type="button" onClick={onClose} className="rounded-full p-2 text-wa-icon hover:bg-black/5" aria-label="Back to chat">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
             <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2Z" />
           </svg>
         </button>
         <div>
           <div className="text-base font-semibold leading-tight">My words</div>
-          <div className="text-xs text-white/80">{target} words from your calls with Kiki</div>
+          <div className="text-xs text-wa-muted">{target} words from your calls with Kiki</div>
         </div>
       </header>
+      )}
 
       <div className="flex-1 overflow-y-auto p-3">
         {error && <p className="p-4 text-center text-sm text-red-700">Couldn’t load your words.</p>}

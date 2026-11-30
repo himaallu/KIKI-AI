@@ -30,6 +30,7 @@ export const api = {
   settings: (id, body) => request('/api/user/settings', { method: 'POST', body: { id, ...body } }),
   nextDay: (id, scheduled = false) => request('/api/user/next-day', { method: 'POST', body: { id, scheduled } }),
   words: (userId) => request(`/api/words?userId=${encodeURIComponent(userId)}`),
+  map: (userId) => request(`/api/map?userId=${encodeURIComponent(userId)}`),
   // One chat turn: { text, sttConfidence, sttLang, durationMs } or { pair } or { goal }
   // or { action: 'call_yes' | 'call_not_now', messageId }
   turn: (userId, body) => request('/api/turn', { method: 'POST', body: { userId, mode: 'chat', ...body } }),

@@ -6,10 +6,15 @@ export default {
       colors: {
         wa: {
           header: '#075E54',
-          teal: '#128C7E',
+          teal: '#008069',
+          accent: '#00A884',
+          panel: '#F0F2F5',
+          icon: '#54656F',
+          line: '#E9EDEF',
+          pill: '#D9FDD3',
           green: '#25D366',
-          chat: '#ECE5DD',
-          me: '#DCF8C6',
+          chat: '#EFEAE2',
+          me: '#D9FDD3',
           notice: '#FFF5C4',
           ink: '#111B21',
           muted: '#667781',

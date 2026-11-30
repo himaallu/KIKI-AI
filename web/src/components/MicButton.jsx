@@ -84,7 +84,7 @@ export default function MicButton({ lang, disabled, onStart, onInterim, onResult
       style={{ touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none' }}
       className={
         'flex h-12 w-12 shrink-0 select-none items-center justify-center rounded-full text-white shadow-md transition-transform disabled:opacity-50 ' +
-        (held ? 'scale-125 bg-[#0B7A6E]' : 'bg-wa-teal')
+        (held ? 'scale-125 bg-wa-teal' : 'bg-wa-accent')
       }
     >
       <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">

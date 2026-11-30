@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
 import ChatScreen from './screens/ChatScreen.jsx';
 import CallScreen from './screens/CallScreen.jsx';
@@ -7,6 +7,8 @@ import SettingsScreen from './screens/SettingsScreen.jsx';
 import RecapCard from './screens/RecapCard.jsx';
 import Toast from './components/Toast.jsx';
 import IncomingCall from './screens/IncomingCall.jsx';
+import MemoryScreen from './screens/MemoryScreen.jsx';
+import Sidebar, { NavRail } from './layout/Sidebar.jsx';
 import * as player from './voice/player.js';
 
 const USER_KEY = 'kiki_user_id';
@@ -27,7 +29,38 @@ function saveUserId(id) {
   }
 }
 
+function useIsDesktop() {
+  const query = '(min-width: 768px)';
+  const [match, setMatch] = useState(() => window.matchMedia?.(query).matches ?? false);
+  useEffect(() => {
+    const mq = window.matchMedia?.(query);
+    if (!mq) return undefined;
+    const on = () => setMatch(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return match;
+}
+
+// A call (or the incoming-call screen) fills a phone; on desktop it floats as a phone-sized card.
+function PhoneFrame({ children, z = 'z-40' }) {
+  return (
+    <div className={`absolute inset-0 ${z} md:flex md:items-center md:justify-center md:bg-[#0B141A]/60 md:backdrop-blur-[2px]`}>
+      <div className="relative h-full w-full overflow-hidden md:h-[min(780px,94%)] md:w-[400px] md:rounded-[28px] md:shadow-2xl">{children}</div>
+    </div>
+  );
+}
+
+const seenKey = (id) => `kiki_seen_${id}`;
+
 export default function App() {
+  const isDesktop = useIsDesktop();
+  const [tab, setTab] = useState('chats'); // left side: chats | calls | memory | words
+  const [pane, setPane] = useState('chat'); // right side: chat | memory | words | settings
+  const [mobileView, setMobileView] = useState('pane'); // phones show the list or the open pane
+  const [map, setMap] = useState(null);
+  const [mapError, setMapError] = useState(false);
+  const [seenId, setSeenId] = useState(0);
   const [status, setStatus] = useState(null);
   const [statusError, setStatusError] = useState(false);
   const [user, setUser] = useState(null);
@@ -35,8 +68,6 @@ export default function App() {
   const [pending, setPending] = useState(false);
   const [inCall, setInCall] = useState(false);
   const [usage, setUsage] = useState(null);
-  const [wordsOpen, setWordsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [voicePickerRequest, setVoicePickerRequest] = useState(0);
   const [recapSheet, setRecapSheet] = useState(null);
   const [appToast, setAppToast] = useState(null);
@@ -62,6 +93,13 @@ export default function App() {
         setUser(u.user);
         setMessages(u.messages);
         saveUserId(u.user.id);
+        // Returning users land on the chat list like WhatsApp; first-timers go straight into the chat.
+        setMobileView(u.user.step === 'ready' ? 'list' : 'pane');
+        try {
+          setSeenId(Number(localStorage.getItem(seenKey(u.user.id))) || 0);
+        } catch {
+          /* ignore */
+        }
       } catch {
         if (cancelled) return;
         setStatusError(true);
@@ -183,6 +221,64 @@ export default function App() {
     [incoming, send, flash],
   );
 
+  // ---- Layout: which list / pane is showing ----
+  const chatVisible = pane === 'chat' && (isDesktop || mobileView === 'pane');
+  const lastId = useMemo(() => messages.reduce((max, m) => (typeof m.id === 'number' && m.id > max ? m.id : max), 0), [messages]);
+  useEffect(() => {
+    if (!chatVisible || !user || lastId <= seenId) return;
+    setSeenId(lastId);
+    try {
+      localStorage.setItem(seenKey(user.id), String(lastId));
+    } catch {
+      /* ignore */
+    }
+  }, [chatVisible, lastId, seenId, user]);
+  const unread = chatVisible ? 0 : messages.filter((m) => m.role === 'kiki' && typeof m.id === 'number' && m.id > seenId && !m.meta?.daySeparator).length;
+
+  const openTab = useCallback(
+    (t) => {
+      setTab(t);
+      if (isDesktop) setPane(t === 'memory' ? 'memory' : t === 'words' ? 'words' : 'chat');
+      else setMobileView('list');
+    },
+    [isDesktop],
+  );
+  const openChat = useCallback(() => {
+    setPane('chat');
+    setMobileView('pane');
+    if (tab !== 'chats' && tab !== 'calls') setTab('chats');
+  }, [tab]);
+  const openSettings = useCallback(() => {
+    setPane('settings');
+    setMobileView('pane');
+  }, []);
+  const closePane = useCallback(() => {
+    setPane('chat');
+    if (!isDesktop) setMobileView('list');
+    if (tab === 'memory' || tab === 'words') setTab('chats');
+  }, [isDesktop, tab]);
+
+  // Kiki's memory map (also feeds the Calls list): refreshed whenever there's something new.
+  const needMap = tab !== 'chats' || pane === 'memory';
+  useEffect(() => {
+    if (!user || !needMap || inCall) return;
+    let cancelled = false;
+    api
+      .map(user.id)
+      .then((m) => !cancelled && (setMap(m), setMapError(false)))
+      .catch(() => !cancelled && setMapError(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [user, needMap, inCall, messages.length]);
+
+  const startCall = useCallback(() => {
+    if (user?.step !== 'ready') return;
+    player.stop();
+    setRecapSheet(null);
+    setInCall(true);
+  }, [user]);
+
   const reset = useCallback(async () => {
     if (!user || !window.confirm('Reset the demo? This clears the chat and starts onboarding again.')) return;
     player.stop();
@@ -198,83 +294,135 @@ export default function App() {
     window.location.reload(); // simplest way to reset every bit of UI state
   }, [user]);
 
+  const memory = <MemoryScreen data={map} error={mapError} user={user} embedded={!isDesktop} onBack={closePane} />;
+  const showList = isDesktop || mobileView === 'list';
+  const showPane = isDesktop || mobileView === 'pane';
+
   return (
-    <div className="relative mx-auto h-[100dvh] max-w-[420px] overflow-hidden bg-white shadow-xl sm:border-x sm:border-black/10">
-      <ChatScreen
-        status={status}
-        statusError={statusError}
-        usage={usage}
-        user={user}
-        messages={messages}
-        pending={pending}
-        onSend={send}
-        onReset={reset}
-        onStartCall={() => {
-          player.stop();
-          setRecapSheet(null);
-          setInCall(true);
-        }}
-        onOpenWords={() => setWordsOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        voicePickerRequest={voicePickerRequest}
-        onNextDay={() => kikiReachesOut(false)}
-      />
+    <div className="relative flex h-[100dvh] w-full overflow-hidden bg-white">
+      <NavRail tab={tab} onTab={openTab} unread={unread} onOpenSettings={openSettings} settingsOpen={pane === 'settings'} user={user} />
+      {showList && (
+        <div className="h-full w-full md:w-auto">
+          <Sidebar
+            tab={tab}
+            onTab={openTab}
+            isDesktop={isDesktop}
+            user={user}
+            messages={messages}
+            unread={unread}
+            onOpenChat={openChat}
+            chatOpen={isDesktop && pane === 'chat'}
+            onStartCall={startCall}
+            map={map}
+            onOpenSettings={openSettings}
+            onReset={reset}
+            mobileMemory={memory}
+            mobileWords={user && <WordsScreen user={user} embedded refreshKey={messages.length} onClose={closePane} />}
+          />
+        </div>
+      )}
+
+      <section className={`relative min-w-0 flex-1 ${showPane ? 'flex' : 'hidden'} flex-col`} aria-label="Conversation">
+        <div className={pane === 'chat' ? 'h-full' : 'hidden'}>
+          <ChatScreen
+            status={status}
+            statusError={statusError}
+            usage={usage}
+            user={user}
+            messages={messages}
+            pending={pending}
+            onSend={send}
+            onReset={reset}
+            onStartCall={startCall}
+            onBack={user?.step === 'ready' || mobileView === 'pane' ? () => setMobileView('list') : undefined}
+            onOpenWords={() => openTab('words')}
+            onOpenSettings={openSettings}
+            voicePickerRequest={voicePickerRequest}
+            onNextDay={() => kikiReachesOut(false)}
+          />
+        </div>
+        {isDesktop && pane === 'memory' && memory}
+        {isDesktop && pane === 'words' && user && <WordsScreen user={user} refreshKey={messages.length} onClose={closePane} />}
+        {pane === 'settings' && user && (
+          <SettingsScreen
+            user={user}
+            onClose={closePane}
+            onUserChange={setUser}
+            onOpenVoice={() => {
+              setPane('chat');
+              setMobileView('pane');
+              setVoicePickerRequest((n) => n + 1);
+            }}
+            onReset={reset}
+          />
+        )}
+      </section>
+
       {inCall && user && (
-        <CallScreen
-          user={user}
-          onEnded={(res) => {
-            if (res.user) setUser(res.user);
-            if (res.messages?.length) setMessages((m) => [...m, ...res.messages]);
-            setInCall(false);
-            refreshUsage();
-            if (res.recap && res.reason !== 'noise') setRecapSheet(res.recap);
-            if (res.reason === 'noise') {
-              // Kiki said "voice note bhej do": point at the mic in the chat.
-              setAppToast('Too noisy for a call? Hold the mic and send Kiki a voice note.');
-              setTimeout(() => setAppToast(null), 6000);
-            }
-          }}
-        />
+        <PhoneFrame>
+          <CallScreen
+            user={user}
+            onEnded={(res) => {
+              if (res.user) setUser(res.user);
+              if (res.messages?.length) setMessages((m) => [...m, ...res.messages]);
+              setInCall(false);
+              refreshUsage();
+              if (res.recap && res.reason !== 'noise') setRecapSheet(res.recap);
+              if (res.reason === 'noise') {
+                // Kiki said "voice note bhej do": point at the mic in the chat.
+                openChat();
+                setAppToast('Too noisy for a call? Hold the mic and send Kiki a voice note.');
+                setTimeout(() => setAppToast(null), 6000);
+              }
+            }}
+          />
+        </PhoneFrame>
       )}
       {recapSheet && !inCall && (
-        <div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/40" onClick={() => setRecapSheet(null)} data-noautoplay="">
-          <div className="rounded-t-2xl bg-white px-4 pb-5 pt-4 shadow-xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Call recap">
+        <div
+          className="absolute inset-0 z-30 flex flex-col justify-end bg-black/40 md:items-center md:justify-center"
+          onClick={() => setRecapSheet(null)}
+          data-noautoplay=""
+        >
+          <div
+            className="rounded-t-2xl bg-white px-4 pb-5 pt-4 shadow-xl md:w-[440px] md:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Call recap"
+          >
             <RecapCard
               recap={recapSheet}
               onOpenWords={() => {
                 setRecapSheet(null);
-                setWordsOpen(true);
+                openTab('words');
               }}
             />
-            <button type="button" onClick={() => setRecapSheet(null)} className="mt-4 w-full rounded-full bg-wa-teal py-2.5 text-sm font-semibold text-white">
+            <button
+              type="button"
+              onClick={() => {
+                setRecapSheet(null);
+                openChat();
+              }}
+              className="mt-4 w-full rounded-full bg-wa-accent py-2.5 text-sm font-semibold text-white"
+            >
               Back to chat
             </button>
           </div>
         </div>
       )}
-      {wordsOpen && user && <WordsScreen user={user} onClose={() => setWordsOpen(false)} />}
-      {settingsOpen && user && (
-        <SettingsScreen
-          user={user}
-          onClose={() => setSettingsOpen(false)}
-          onUserChange={setUser}
-          onOpenVoice={() => {
-            setSettingsOpen(false);
-            setVoicePickerRequest((n) => n + 1);
-          }}
-          onReset={reset}
-        />
-      )}
       {incoming && !inCall && (
-        <IncomingCall
-          preview={incoming.preview}
-          onAccept={() => answerIncoming(true)}
-          onDecline={() => answerIncoming(false)}
-          onMissed={() => {
-            setIncoming(null);
-            flash('Missed call from Kiki. You can still say yes in the chat.');
-          }}
-        />
+        <PhoneFrame z="z-50">
+          <IncomingCall
+            preview={incoming.preview}
+            onAccept={() => answerIncoming(true)}
+            onDecline={() => answerIncoming(false)}
+            onMissed={() => {
+              setIncoming(null);
+              flash('Missed call from Kiki. You can still say yes in the chat.');
+            }}
+          />
+        </PhoneFrame>
       )}
       {!inCall && <Toast message={appToast} />}
     </div>
