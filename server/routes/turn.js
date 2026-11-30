@@ -41,6 +41,13 @@ function setPair(user, pair) {
   return users.update(user.id, { mother_tongue: PAIRS[pair].mother, target_lang: PAIRS[pair].target });
 }
 
+// For the demo Kiki offers two pairs: Hindi → English and English → Hindi. Anyone who wants to
+// learn Hindi gets English → Hindi; Kannada isn't offered.
+function twoPairs(p) {
+  if (p === 'ta-hi') return 'en-hi';
+  return p === 'hi-en' || p === 'en-hi' ? p : null;
+}
+
 // "My name is…", "myself…", "mera naam…": an answer about their name, not their goal.
 const NAME_STATEMENT = /\b(my name|name is|naam|myself|call me|i am|i'm)\b|नाम/i;
 
@@ -98,6 +105,8 @@ async function finishLevel(user, spoken, out) {
     const share = (await brain.assessLevel(spoken, user.target_lang)) ?? estimateTargetShare(spoken, user.target_lang);
     dial = dialFromShare(share);
   }
+  // English speakers learning Hindi want to hear Hindi from the start (with English meanings).
+  if (user.target_lang === 'Hindi' && user.mother_tongue === 'English') dial = Math.max(dial, 30);
   users.update(user.id, { dial, onboarding_step: 'calltime' });
   out.push(kikiSays(user.id, `${firstRunSay.level(pair, dial)} ${firstRunSay.askTime(pair)}`, { chips: 'calltime' }));
 }
@@ -216,7 +225,7 @@ router.post('/', wrap(async (req, res) => {
 
     let goalPhrase = null;
     if (!publicUser(user).pair) {
-      const p = ai?.pair || detectPair(spoken, sttLang);
+      const p = twoPairs(ai?.pair || detectPair(spoken, sttLang));
       if (p) user = setPair(user, p);
     }
     if (!user.goal && publicUser(user).pair) {

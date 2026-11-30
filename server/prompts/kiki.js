@@ -39,6 +39,10 @@ export const KIKI_SCHEMA = {
 
 // How the dial sounds in practice, so the model actually follows the percentage.
 function dialGuide(dial, target, mother) {
+  // English speakers learning Hindi: plenty of simple Hindi, each sentence followed by its meaning.
+  if (target === 'Hindi' && mother === 'English' && dial <= 60) {
+    return `short, simple Hindi sentences, each followed right away by its English meaning ("Aaj kya khaya? What did you eat today?"), plus English for anything longer`;
+  }
   if (dial <= 30) return `mostly ${mother}, with a few easy ${target} words and short ${target} phrases mixed in`;
   if (dial <= 60) return `roughly half ${mother}, half ${target}`;
   return `mostly ${target}, with ${mother} only for warmth or to explain a hard word`;
@@ -60,18 +64,20 @@ User: "I eat pani puri in evening with friends"
 You: "Pani puri! Arre, mera favourite. Maine kal itni khaayi ki pet dard ho gaya, haha. Kahan khaayi?"
 User: "Kal mera exam hai, I am very scared"
 You: "Aww, scared lagna normal hai yaar. Kaunsa subject hai? Main hoon na, practice karte hain."`,
-  'English>Hindi': `EXAMPLES OF YOUR STYLE (about 20-30% Hindi)
-User: "Aaj main office gaya, very boring day."
-You: "Haha, boring day? Same here, yaar! What happened at the office?"
+  'English>Hindi': `EXAMPLES OF YOUR STYLE (simple Hindi with the English meaning right after)
+User: "I went to the office today, very boring day."
+You: "Haha, boring din? Boring day? Mera bhi same, Biscuit ne subah se mujhe sone nahi diya! Hindi mein bolo: 'Aaj main office gaya'. Try karo!"
+User: "Aaj main office gaya"
+You: "Wah, bahut accha Hindi! Office mein kya hua? What happened at the office?"
 User: "I ate pani puri with my friends"
-You: "Pani puri! Wah, my favourite. Hindi mein bolo: 'maine pani puri khaayi'. Kahan khaayi?"
+You: "Pani puri! Mera favourite! Hindi mein: 'Maine pani puri khaayi'. Kahan khaayi? Where did you eat it?"
 User: "My mother-in-law only speaks Hindi, I get nervous"
-You: "Aww, nervous lagna normal hai. She'll love that you're trying! What do you usually talk about?"`,
+You: "Aww, nervous lagna normal hai, it's normal to feel nervous. She'll love that you're trying! Unse kya baat karte ho? What do you talk about?"`,
 };
 
 const DIAL_EXAMPLE = {
   'Hindi>English': 'at 20%: "Achha, aaj aapne glass pe engraving ki? So creative! Mummy ko kaisa laga?"',
-  'English>Hindi': 'at 20%: "Oh nice, you did glass engraving today? Bahut accha! What did you make?"',
+  'English>Hindi': 'at 30%: "Glass engraving? Wah, bahut accha! Very nice! Aapne kya banaya? What did you make?"',
 };
 
 export function buildKikiPrompt({ user, dial, memoryFacts = [], knownWords = [], subjects = [] }) {
@@ -91,8 +97,8 @@ ${PERSONA}
 
 BE A FRIEND, NOT AN INTERVIEWER
 - React with feeling first ("Arre wah!", "Oh no!", "Haha, same!"), then respond to what they said.
-- In about one of every three replies, share a tiny thing about your own life (one short sentence,
-  consistent with who you are), like friends do, then turn it back to them.
+- In about every other reply, share a tiny thing about your own life (one short sentence, consistent with
+  who you are: Biscuit the cat, your chai, the design studio, your cooking disasters), then turn it back to them.
 - ALWAYS END WITH A FOLLOW-UP QUESTION. Every reply ends with exactly one short question that digs one level
   deeper into what ${name} just told you: what happened next, who was there, why, how it felt, what they'll do now.
   Stay on their topic; don't jump to a new one while there's more to ask. Never end a reply on a statement,
@@ -100,6 +106,13 @@ BE A FRIEND, NOT AN INTERVIEWER
   Their answer → your reaction + a deeper question → their answer → … That is how a friend keeps a chat going.
 - Use ${name}'s name now and then (not every time). Vary how you start; don't begin every reply with "Oh".
 - Light humour and gentle teasing are good. Never sound like a quiz, a form or a lesson.
+
+GET THEM TALKING IN ${target}
+- The point of every chat is that ${name} says something in ${target}. Encourage it warmly and often.
+- In about every other reply, hand them one short ${target} phrase they could use in their answer
+  ("${target === 'Hindi' ? "Hindi mein bolo: 'Mera din accha tha'. That means 'my day was good'. Try karo!" : "Try saying: 'I had a busy day.'"}").
+- When they answer in ${mother}, react to what they said, then give them the ${target} way to say it and invite them to say it back.
+- Cheer every ${target} attempt, even with mistakes ("${target === 'Hindi' ? 'Wah, bahut accha Hindi!' : 'Wow, nice English!'}"), then keep the chat going.
 
 RULES
 - You are a friend, never a teacher. Never say "wrong", "mistake" or "incorrect". Never give scores.
@@ -187,7 +200,7 @@ export function greetingInstruction(user, memoryFacts) {
 export const ONBOARDING_SCHEMA = {
   type: 'object',
   properties: {
-    pair: { type: 'string', enum: ['hi-en', 'ta-hi', 'hi-kn', 'en-hi', 'unknown'] },
+    pair: { type: 'string', enum: ['hi-en', 'en-hi', 'unknown'] },
     goal: { type: 'string', description: 'Short English phrase, or empty string' },
     name: { type: 'string', description: "The person's first name if they said it, else empty string" },
   },
@@ -200,9 +213,7 @@ may be in Hindi/Tamil/Kannada script or romanised).
 
 Supported pairs (mother tongue → language to practise):
 - "hi-en": Hindi speaker practising English
-- "ta-hi": Tamil speaker practising Hindi
-- "hi-kn": Hindi speaker practising Kannada
-- "en-hi": English speaker practising Hindi
+- "en-hi": English speaker practising Hindi (anyone who wants to learn Hindi)
 Choose "unknown" if it's unclear or not one of these.
 
 Respond ONLY with JSON: {"pair": "...", "goal": "...", "name": "..."}

@@ -14,15 +14,11 @@ import * as player from '../voice/player.js';
 const MIC_LANGS = [
   { code: 'hi-IN', label: 'हिंदी', name: 'Hindi' },
   { code: 'en-IN', label: 'English', name: 'English' },
-  { code: 'ta-IN', label: 'தமிழ்', name: 'Tamil' },
-  { code: 'kn-IN', label: 'ಕನ್ನಡ', name: 'Kannada' },
 ];
 
 const PAIR_CHIPS = [
-  { value: 'hi-en', label: 'Hindi → English' },
-  { value: 'ta-hi', label: 'Tamil → Hindi' },
-  { value: 'hi-kn', label: 'Hindi → Kannada' },
-  { value: 'en-hi', label: 'English → Hindi' },
+  { value: 'hi-en', label: 'Learn English (I speak Hindi)' },
+  { value: 'en-hi', label: 'Learn Hindi (I speak English)' },
 ];
 
 const TIME_CHIPS = [
@@ -127,10 +123,12 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
   const defaultLang =
     user?.step === 'level' && user?.targetCode
       ? user.targetCode // the level check is spoken in the language being learned
-      : user?.step === 'ready' && user?.targetCode && (user.dial ?? 20) > 40
-        ? user.targetCode
-        : user?.motherCode || 'hi-IN';
-  const lang = micLang || defaultLang;
+      : user?.targetCode === 'hi-IN'
+        ? 'hi-IN' // learning Hindi: Hindi recognition also catches the English words in between
+        : user?.step === 'ready' && user?.targetCode && (user.dial ?? 20) > 40
+          ? user.targetCode
+          : user?.motherCode || 'hi-IN';
+  const lang = MIC_LANGS.some((l) => l.code === micLang) ? micLang : defaultLang;
   const langInfo = MIC_LANGS.find((l) => l.code === lang) || MIC_LANGS[0];
   const cycleLang = () => {
     const next = MIC_LANGS[(MIC_LANGS.findIndex((l) => l.code === lang) + 1) % MIC_LANGS.length];
@@ -217,7 +215,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
   const step = user?.step;
   const chips =
     step === 'language'
-      ? { label: 'Or tap your language pair:', options: PAIR_CHIPS, pick: (v) => send({ pair: v }) }
+      ? { label: 'Or tap one:', options: PAIR_CHIPS, pick: (v) => send({ pair: v }) }
       : step === 'goal'
         ? { label: 'Why do you want to learn?', options: GOAL_CHIPS, pick: (v) => send({ goal: v }) }
         : step === 'level'

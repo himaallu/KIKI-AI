@@ -3,10 +3,8 @@ import { useState } from 'react';
 import { api } from '../api.js';
 
 const PAIRS = [
-  { value: 'hi-en', label: 'Hindi → English' },
-  { value: 'ta-hi', label: 'Tamil → Hindi' },
-  { value: 'hi-kn', label: 'Hindi → Kannada' },
-  { value: 'en-hi', label: 'English → Hindi' },
+  { value: 'hi-en', label: 'Learn English (I speak Hindi)' },
+  { value: 'en-hi', label: 'Learn Hindi (I speak English)' },
 ];
 
 function Row({ title, hint, children }) {

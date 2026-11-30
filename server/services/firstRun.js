@@ -43,7 +43,7 @@ const NOT_NAMES = new Set(
   ('hi hello hey hii kiki ji my name is naam mera mere main mein hoon hu hun hai i am im it its this here ok okay yes haan han na nahi sorry ' +
     'myself call me side speaking good morning evening namaste namaskar vanakkam why what want job work travel family because ' +
     'english hindi tamil kannada learning learn speak friend dost good fine thanks thank you please the a an mujhe aap tum ' +
-    'हाय हेलो नाम मेरा है हूं हूँ मैं जी किकी कीकी कुकी').split(/\s+/),
+    'हाय हेलो नाम मेरा है हूं हूँ मैं जी किकी कीकी कुकी माय नेम इज आई एम दिस कॉल मी मायसेल्फ हियर नमस्ते').split(/\s+/),
 );
 
 const cap = (w) => (w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w);
@@ -51,6 +51,7 @@ const cap = (w) => (w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w
 function cleanName(raw) {
   if (!raw) return null;
   let w = String(raw).replace(/[^\p{L}\p{M}'-]/gu, '');
+  if (NOT_NAMES.has(w)) return null; // checked before transliterating ("माय" isn't the name "May")
   if (/[ऀ-ॿ]/.test(w)) w = devanagariToLatin(w);
   if (!w || w.length < 2 || w.length > 20 || NOT_NAMES.has(w.toLowerCase())) return null;
   return cap(w);
@@ -66,6 +67,9 @@ export function extractName(text) {
     /\b([\p{L}\p{M}'-]+)\s+(?:this side|here|speaking)\b/iu,
     /\b(?:mera|mere|mero)\s+naam\s+([\p{L}\p{M}'-]+)/iu,
     /मेरा\s+नाम\s+([\p{L}\p{M}]+)/u,
+    // English spoken into Hindi recognition: "माय नेम इज हिमा", "आई एम हिमा", "दिस इज हिमा"
+    /(?:माय|मै)\s+नेम\s+(?:इज़?|इस|ज़)\s+([\p{L}\p{M}]+)/u,
+    /(?:आई\s+एम|आयम|दिस\s+इज़?|मायसेल्फ)\s+([\p{L}\p{M}]+)/u,
     /\bmain\s+([\p{L}\p{M}'-]+)\s+(?:hoon|hun|hu)\b/iu,
     /मैं\s+([\p{L}\p{M}]+)\s+(?:हूं|हूँ|हु)/u,
     /\b(?:en|enn|yen|ennoda)\s+(?:peyar|peru|per)\s+([\p{L}\p{M}'-]+)/iu,
@@ -240,8 +244,8 @@ const L = {
 export const firstRunSay = {
   afterName: (name) =>
     name
-      ? `Nice to meet you, ${name}! Ab batao, which language do you want to speak, and why?`
-      : 'Koi baat nahi! Ab batao, which language do you want to speak, and why?',
+      ? `Nice to meet you, ${name}! Ab batao, aapko English seekhni hai ya Hindi? Do you want to learn English or Hindi?`
+      : 'Koi baat nahi! Ab batao, aapko English seekhni hai ya Hindi? Do you want to learn English or Hindi?',
   askLevel: (pair) => L[motherOf(pair)].askLevel(PAIRS[pair].target),
   level: (pair, dial) => L[motherOf(pair)].level(PAIRS[pair].target, PAIRS[pair].mother, dial),
   askTime: (pair) => L[motherOf(pair)].askTime,
@@ -260,12 +264,12 @@ const INTRO_ME = {
     `${target}, super! Mudhalla ennai pathi konjam sollaren. Naan Kiki, 24 vayasu, Pune-la irukken. Oru chinna design studio-la velai seiyren, ` +
     'veetla Biscuit-nu oru romba lazy poonai irukku. Cutting chai, pazhaya Bollywood paattu, pani puri, idhu dhaan en life, haha! Aana samaiyal mattum enakku varave varadhu.',
   English: (target) =>
-    `${target}, how lovely! Let me tell you a little about me first. I'm Kiki, 24, from Pune. I work at a small design studio, ` +
+    `${target}, how lovely! Pehle mera intro: mera naam Kiki hai, that means "my name is Kiki". I'm 24, from Pune. I work at a small design studio, ` +
     "and I live with a very lazy cat called Biscuit. Cutting chai, old Bollywood songs and pani puri, that's my whole personality, haha! And I'm a terrible cook.",
 };
 
 const ASK_GOAL_AFTER_INTRO = {
   Hindi: (target) => `Ab tumhari baari! ${target} kyun seekhni hai? Job, travel, ya dosto ke liye?`,
   Tamil: (target) => `Ippo unga turn! ${target} yen kathukkanum? Job, travel, illa friends-ku?`,
-  English: (target) => `Now your turn! Why do you want to learn ${target}? Work, travel, or family?`,
+  English: (target) => `Ab aapki baari, your turn! Why do you want to learn ${target}? Work, travel, or family?`,
 };

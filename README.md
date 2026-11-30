@@ -30,7 +30,7 @@ The real product lives on WhatsApp. This prototype is a mobile web app styled li
 6. **Memory map:** the Memory tab shows what you've told Kiki (people, places, plans, feelings) as a connected graph; click any bubble to see the facts behind it.
 7. **Guardrails:** blocked topics are redirected, and any mention of self-harm shows the **Tele-MANAS 14416** helpline.
 
-Language pairs: **Hindi → English** (main demo), **Tamil → Hindi**, **Hindi → Kannada**, **English → Hindi**.
+Language pairs: **Hindi → English** (Hindi speakers learning English) and **English → Hindi** (English speakers learning Hindi). The code also has Tamil → Hindi and Hindi → Kannada, switched off for the demo.
 
 ## Run it (no keys needed)
 

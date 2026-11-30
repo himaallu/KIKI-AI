@@ -33,7 +33,8 @@ const EASY_QUESTION = {
 // so listen in the mother tongue; once Kiki speaks mostly the new language, listen in that.
 // Hindi recognition still writes English words (in Devanagari), and Kiki understands both.
 export function listenLangs(user) {
-  const first = (user.dial ?? 20) <= 40 ? user.motherCode : user.targetCode;
+  // Learning Hindi: always Hindi recognition (it also catches English words, so mixed speech works).
+  const first = user.targetCode === 'hi-IN' ? 'hi-IN' : (user.dial ?? 20) <= 40 ? user.motherCode : user.targetCode;
   return [...new Set([first, user.motherCode, user.targetCode].filter(Boolean))];
 }
 

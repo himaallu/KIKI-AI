@@ -194,7 +194,7 @@ function lines(pair) {
 export const GREETING = "Hi! I'm Kiki. Which language do you want to speak, and why?";
 export const NOT_HEARD = 'Kuch suna nahi! Mic ko daba ke rakho aur bolo.';
 export const NOT_UNDERSTOOD =
-  "Sorry, samajh nahi aaya. Which language do you want to speak — English, Hindi ya Kannada? Neeche button bhi hai.";
+  'Sorry, samajh nahi aaya. English seekhni hai ya Hindi? Do you want to learn English or Hindi? Neeche button bhi hai.';
 
 export const say = {
   askGoal: (pair) => lines(pair).askGoal(PAIRS[pair].target),
