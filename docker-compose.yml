@@ -25,6 +25,7 @@ services:
       SILENCE_END_MS: ${SILENCE_END_MS:-}
       STT_MIN_CONFIDENCE: ${STT_MIN_CONFIDENCE:-}
       MAX_CALL_SECONDS: ${MAX_CALL_SECONDS:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - kiki-data:/data
     restart: unless-stopped

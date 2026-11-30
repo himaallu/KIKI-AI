@@ -23,11 +23,12 @@ The real product lives on WhatsApp. This prototype is a mobile web app styled li
 ## The core flow
 
 1. Open the app: a WhatsApp-style chat. Kiki introduces herself in two short voice notes (*"No scores, no judging, bas baatein!"*) and asks your name.
-2. **Answer by voice.** Hold the mic, speak, let go. Kiki asks which language you want to speak and why, then does a **quick level check** (*"tell me about your day in English, as much as you can"*): how much of the new language you use sets the starting dial (10–40%). Then she asks **when to call you every day**. Quick-reply buttons are a backup for each step.
+2. **Answer by voice or by typing.** Hold the mic, speak, let go, or type (handy for names). If Kiki didn't understand, she asks again in one short line instead of guessing. Kiki asks which language you want to speak and why, then does a **quick level check** (*"tell me about your day in English, as much as you can"*): how much of the new language you use sets the starting dial (10–40%). Then she asks **when to call you every day**. Quick-reply buttons are a backup for each step.
 3. Kiki asks *"Shall I call you now? Bas 5 minute."* The call starts only when you say **Yes**. Later she **calls you**: an incoming-call screen rings at your daily time (while the app is open) and on "Simulate next day".
-4. **Live voice call.** Kiki speaks first, then just talk; when you pause, she replies. She mixes your mother tongue with the new language and recasts mistakes: *"Today I go to office and boss was angry"* → *"Oh no, **you went to the office and your boss was angry**? Kyun, kya hua?"*
+4. **Live voice call.** Kiki speaks first, then just talk; when you pause, she replies and always follows up with a question about what you said. She mixes your mother tongue with the new language and recasts mistakes: *"Today I go to office and boss was angry"* → *"Oh no, **you went to the office and your boss was angry**? Kyun, kya hua?"*
 5. **After the call:** a recap card (what you said, new words), your **My words** list, and the **language dial** moving up (20% → 30% English) when you used enough words.
-6. **Guardrails:** blocked topics are redirected, and any mention of self-harm shows the **Tele-MANAS 14416** helpline.
+6. **Memory map:** the Memory tab shows what you've told Kiki (people, places, plans, feelings) as a connected graph; click any bubble to see the facts behind it.
+7. **Guardrails:** blocked topics are redirected, and any mention of self-harm shows the **Tele-MANAS 14416** helpline.
 
 Language pairs: **Hindi → English** (main demo), **Tamil → Hindi**, **Hindi → Kannada**, **English → Hindi**.
 
@@ -100,6 +101,18 @@ Every variable is optional. Placeholder values copied unchanged from `.env.examp
 | `SILENCE_END_MS` | `1500` | Silence that ends your turn on a call (longer automatically for unfinished sentences) |
 | `STT_MIN_CONFIDENCE` | `0.6` | Below this recognition confidence Kiki asks you to repeat ("Thoda shor hai…") |
 | `MAX_CALL_SECONDS` | `600` | Calls end automatically after this |
+| `ADMIN_PASSWORD` | *(blank)* | Password for the admin dashboard at `/admin`. Set it before sharing a live link |
+
+## Admin dashboard
+
+Open **http://localhost:3000/admin** (not linked from the app, so learners never see it). It shows:
+
+- **Credits bar:** LLM requests and tokens today against `LLM_DAILY_LIMIT`, and Sarvam voice characters with the estimated ₹ spent out of the ₹100 sign-up credit (₹20 per 10,000 characters for Bulbul v4 Flash; lines replayed from the cache are free).
+- **System:** live AI or demo mode, model, voice, which keys are set, turn-taking settings, uptime, database and voice-cache size.
+- **Learners:** everyone's language, goal, setup step, dial, messages, calls, facts and words. Click a learner for their full conversation, memory and words.
+- **Recent calls, safety events** (crisis → helpline, blocked topics) and a **live activity** feed. Refreshes every 15 seconds.
+
+Set `ADMIN_PASSWORD` in `.env` to require a password (always do this on a public link).
 
 ## What works with and without keys
 

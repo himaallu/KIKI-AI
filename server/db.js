@@ -159,7 +159,7 @@ export const messages = {
   listRecentTalk: (userId, limit = 14) =>
     db
       .prepare(
-        `SELECT * FROM (SELECT * FROM messages WHERE user_id = ? AND (kind = 'call' OR (kind = 'chat' AND meta LIKE '%"voice":true%'))
+        `SELECT * FROM (SELECT * FROM messages WHERE user_id = ? AND (kind = 'call' OR (kind = 'chat' AND (meta LIKE '%"voice":true%' OR meta LIKE '%"typed":true%')))
          ORDER BY id DESC LIMIT ?) ORDER BY id`,
       )
       .all(userId, limit)

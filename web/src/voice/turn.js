@@ -21,6 +21,8 @@ const CONTINUERS = new Set([
 
 // How much silence ends the turn, given what has been said so far. Learners pause to find
 // words, so short or unfinished-sounding sentences get extra time.
+const QUICK_END_MS = 850;
+
 export function silenceNeeded(text, base) {
   const words = text.toLowerCase().replace(/[.,!?।]+$/u, '').split(/\s+/).filter(Boolean);
   let ms = base;
@@ -106,12 +108,15 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
     vad?.stop();
     onLevel?.(0);
     if (rec) {
+      // Nothing pending (every result is final): stop at once. Otherwise give recognition a
+      // moment to turn the last words into final text.
+      const pendingWords = Boolean(interimText.trim());
       try {
-        aborted ? rec.abort() : rec.stop();
+        aborted || !pendingWords ? rec.abort() : rec.stop();
       } catch {
         /* ignore */
       }
-      await Promise.race([recEnded, new Promise((r) => setTimeout(r, 1500))]);
+      await Promise.race([recEnded, new Promise((r) => setTimeout(r, pendingWords ? 900 : 150))]);
     }
     const audioBlob = recording ? await recording.stop() : null;
     const text = aborted ? '' : currentText();
@@ -140,7 +145,12 @@ export function listenForTurn({ lang, mic, silenceEndMs = 1200, record = false, 
     const sttQuiet = hasText && sinceWords >= need + 300 && (!vad?.speaking || sinceWords >= need + 2500);
     // Sound but no words (noise, or speech recognition couldn't make it out).
     const noiseOnly = useStt && vad && !hasText && vad.heardSpeech && vad.silentForMs >= silenceEndMs + 1000;
-    const over = useStt ? (vadOver && hasText) || sttQuiet : vadOver;
+    // Quick end: recognition has marked the whole sentence final, it isn't short or unfinished
+    // ("and…", "because…"), and the mic has been quiet for a moment. Saves ~1 s per turn.
+    const quick =
+      useStt && hasText && !interimText.trim() && vad && !vad.speaking && need === silenceEndMs &&
+      vad.silentForMs >= QUICK_END_MS && sinceWords >= QUICK_END_MS - 200;
+    const over = useStt ? (vadOver && hasText) || sttQuiet || quick : vadOver;
     if (noiseOnly) {
       noise = true;
       finish();

@@ -2,6 +2,8 @@
 // Words, and the bottom tab bar on phones.
 import { useEffect, useRef, useState } from 'react';
 import Avatar from '../components/Avatar.jsx';
+import { ContactAvatar } from '../screens/ContactChat.jsx';
+import { agoToIso, CONTACT_CALLS, CONTACTS, contactById } from './contacts.js';
 import {
   CallsIcon, ChatsIcon, DotsIcon, IncomingIcon, LockIcon, MemoryIcon, MicIcon, SearchIcon, SettingsIcon, TicksIcon, WordsIcon,
 } from '../components/Icons.jsx';
@@ -130,13 +132,46 @@ function preview(m) {
   return { mine: m.role === 'user', voice: Boolean(m.meta?.voice), text: m.text };
 }
 
-function ChatsList({ messages, unread, onOpenChat, chatOpen }) {
+const PinIcon = (p) => (
+  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-label="Pinned" {...p}>
+    <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z" />
+  </svg>
+);
+
+function ContactRow({ contact, active, onOpen }) {
+  const last = contact.messages[contact.messages.length - 1];
+  return (
+    <button type="button" onClick={onOpen} className={`flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors ${active ? 'bg-[#F0F2F5]' : 'hover:bg-[#F5F6F6]'}`}>
+      <ContactAvatar contact={contact} size={48} />
+      <div className="min-w-0 flex-1 border-b border-wa-line pb-2.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="truncate text-[16px] text-wa-ink">{contact.name}</span>
+          <span className="shrink-0 text-xs text-wa-muted">{chatTime(agoToIso(contact.minsAgo))}</span>
+        </div>
+        <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[14px] text-wa-muted">
+          {last.me && <TicksIcon size={16} className="shrink-0 text-[#53BDEB]" />}
+          {contact.voice && !last.me ? (
+            <>
+              <MicIcon size={15} className="shrink-0 text-[#53BDEB]" />
+              <span className="truncate">{contact.voice}</span>
+            </>
+          ) : (
+            <span className="truncate">{last.who ? `${last.who}: ` : ''}{last.text}</span>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function ChatsList({ messages, unread, onOpenChat, chatOpen, openContact, onOpenContact }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const last = [...messages].reverse().find((m) => !m.meta?.daySeparator);
   const p = preview(last);
   const q = query.trim().toLowerCase();
   const show = (!q || 'kiki'.includes(q) || messages.some((m) => m.text?.toLowerCase().includes(q))) && (filter === 'all' || unread > 0);
+  const contacts = filter === 'unread' ? [] : CONTACTS.filter((c) => !q || c.name.toLowerCase().includes(q) || c.messages.some((m) => m.text.toLowerCase().includes(q)));
   return (
     <>
       <div className="px-3 pb-2">
@@ -172,7 +207,7 @@ function ChatsList({ messages, unread, onOpenChat, chatOpen }) {
           <Avatar size={48} />
           <div className="min-w-0 flex-1 border-b border-wa-line pb-2.5">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-[16px] font-medium text-wa-ink">Kiki</span>
+              <span className="truncate text-[16px] font-medium text-wa-ink">Kiki ✨</span>
               <span className={`shrink-0 text-xs ${unread ? 'font-semibold text-wa-green' : 'text-wa-muted'}`}>{chatTime(last?.created_at)}</span>
             </div>
             <div className="mt-0.5 flex items-center justify-between gap-2">
@@ -182,11 +217,18 @@ function ChatsList({ messages, unread, onOpenChat, chatOpen }) {
                 {p.voice && <MicIcon size={15} className={`shrink-0 ${p.mine ? '' : 'text-wa-accent'}`} />}
                 <span className="truncate">{p.text}</span>
               </span>
-              <Badge n={unread} />
+              <span className="flex shrink-0 items-center gap-1">
+                {!unread && <PinIcon className="text-wa-muted" />}
+                <Badge n={unread} />
+              </span>
             </div>
           </div>
         </button>
-      ) : (
+      ) : null}
+      {contacts.map((c) => (
+        <ContactRow key={c.id} contact={c} active={openContact === c.id} onOpen={() => onOpenContact(c.id)} />
+      ))}
+      {!show && !contacts.length && (
         <p className="px-6 py-8 text-center text-sm text-wa-muted">{filter === 'unread' ? 'No unread chats' : 'No chats found'}</p>
       )}
       <p className="mt-6 flex items-center justify-center gap-1.5 px-6 text-center text-xs text-wa-muted">
@@ -236,6 +278,23 @@ function CallsList({ user, map, onStartCall }) {
           </div>
         </div>
       ))}
+      {CONTACT_CALLS.map((c) => {
+        const who = contactById(c.contact);
+        const iso = agoToIso(c.minsAgo);
+        return (
+          <div key={c.id} className="flex items-center gap-3 px-3 py-2">
+            <ContactAvatar contact={who} size={44} />
+            <div className="min-w-0 flex-1 border-b border-wa-line pb-2">
+              <div className={`text-[16px] ${c.kind === 'missed' ? 'text-[#EA0038]' : 'text-wa-ink'}`}>{who.name}</div>
+              <div className="flex items-center gap-1 text-[13px] text-wa-muted">
+                <IncomingIcon size={15} className={c.kind === 'missed' ? 'text-[#EA0038]' : 'text-wa-green'} style={c.kind === 'outgoing' ? { transform: 'rotate(180deg)' } : undefined} />
+                {chatTime(iso)}, {new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}
+              </div>
+            </div>
+            <div className="shrink-0 border-b border-wa-line pb-2 text-right text-xs text-wa-muted">{c.duration || 'Missed'}</div>
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -296,6 +355,7 @@ function WordsSide({ map }) {
 
 export default function Sidebar({
   tab, onTab, isDesktop, user, messages, unread, onOpenChat, chatOpen, onStartCall, map, onOpenSettings, onReset, mobileMemory, mobileWords,
+  openContact, onOpenContact,
 }) {
   const title = { chats: 'Chats', calls: 'Calls', memory: 'Memory', words: 'My words' }[tab];
   const fullBleed = !isDesktop && (tab === 'memory' || tab === 'words');
@@ -313,7 +373,9 @@ export default function Sidebar({
         />
       </header>
       <div className={`relative min-h-0 flex-1 ${fullBleed ? '' : 'overflow-y-auto'}`}>
-        {tab === 'chats' && <ChatsList messages={messages} unread={unread} onOpenChat={onOpenChat} chatOpen={chatOpen} />}
+        {tab === 'chats' && (
+          <ChatsList messages={messages} unread={unread} onOpenChat={onOpenChat} chatOpen={chatOpen} openContact={openContact} onOpenContact={onOpenContact} />
+        )}
         {tab === 'calls' && <CallsList user={user} map={map} onStartCall={onStartCall} />}
         {tab === 'memory' && (isDesktop ? <MemorySide map={map} user={user} /> : mobileMemory)}
         {tab === 'words' && (isDesktop ? <WordsSide map={map} /> : mobileWords)}

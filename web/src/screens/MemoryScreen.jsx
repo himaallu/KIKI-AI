@@ -49,7 +49,10 @@ export default function MemoryScreen({ data, error, user, embedded = false, onBa
   const linksOf = (key) =>
     (data?.links || [])
       .filter((l) => l.from === key || l.to === key)
-      .map((l) => entities.get(l.from === key ? l.to : l.from))
+      .map((l) => {
+        const other = entities.get(l.from === key ? l.to : l.from);
+        return other && { ...other, why: l.why };
+      })
       .filter(Boolean);
 
   const name = user?.name || data?.person.name;
@@ -66,7 +69,10 @@ export default function MemoryScreen({ data, error, user, embedded = false, onBa
             <div className="flex items-center gap-2">
               <span className="h-3 w-3 rounded-full" style={{ background: e.group.color }} />
               <h3 className="text-[16px] font-semibold text-wa-ink">{e.name}</h3>
-              <span className="text-xs text-wa-muted">{e.group.emoji} {e.group.label}</span>
+              <span className="text-xs text-wa-muted">
+                {e.relation ? `${e.relation} · ` : ''}
+                {e.group.emoji} {e.group.label}
+              </span>
             </div>
             <FactList facts={e.facts} />
             {linked.length > 0 && (
@@ -80,6 +86,7 @@ export default function MemoryScreen({ data, error, user, embedded = false, onBa
                     className="rounded-full border border-wa-line bg-wa-panel px-2.5 py-0.5 text-xs font-medium text-wa-ink hover:bg-[#E3E6EA]"
                   >
                     {x.group.emoji} {x.name}
+                    {x.why && x.why !== 'same' ? <span className="text-wa-muted"> · {x.why}</span> : null}
                   </button>
                 ))}
               </div>
@@ -97,7 +104,10 @@ export default function MemoryScreen({ data, error, user, embedded = false, onBa
             </h3>
             {g.entities.map((e) => (
               <div key={e.key} className="mt-2.5">
-                <div className="text-[14px] font-semibold text-wa-ink">{e.name}</div>
+                <div className="text-[14px] font-semibold text-wa-ink">
+                  {e.name}
+                  {e.relation && <span className="font-normal text-wa-muted"> · {e.relation}</span>}
+                </div>
                 <FactList facts={e.facts} />
               </div>
             ))}
@@ -119,18 +129,6 @@ export default function MemoryScreen({ data, error, user, embedded = false, onBa
           <p className="mt-1 text-[14px] text-wa-ink">
             Speaks {data.person.mother}. Kiki currently mixes in about <b>{data.person.dial}%</b> {data.person.target}
             {data.person.callTime ? ` and calls every day at ${data.person.callTime}` : ''}.
-          </p>
-        </div>
-      );
-    } else if (selected.kind === 'words') {
-      detail = (
-        <div>
-          <h3 className="text-[16px] font-semibold text-[#9A7A10]">⭐ Words</h3>
-          <p className="mt-1 text-[14px] text-wa-ink">
-            Can say {data.stats.canSay} · understands {data.stats.understands} {data.person.target} words.
-          </p>
-          <p className="mt-1 text-[14px] text-wa-ink">
-            {[...data.words.canSay.map((w) => `★ ${w}`), ...data.words.understands].join(', ')}
           </p>
         </div>
       );
@@ -204,7 +202,10 @@ export default function MemoryScreen({ data, error, user, embedded = false, onBa
                       </button>
                       {g.entities.map((e) => (
                         <div key={e.key} className="ml-1 mt-1.5">
-                          <div className="text-[13px] font-semibold text-wa-ink">{e.name}</div>
+                          <div className="text-[13px] font-semibold text-wa-ink">
+                            {e.name}
+                            {e.relation && <span className="font-normal text-wa-muted"> · {e.relation}</span>}
+                          </div>
                           <FactList facts={e.facts} />
                         </div>
                       ))}

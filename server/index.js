@@ -10,6 +10,7 @@ import callRouter from './routes/call.js';
 import usageRouter from './routes/usage.js';
 import wordsRouter from './routes/words.js';
 import mapRouter from './routes/map.js';
+import adminRouter from './routes/admin.js';
 import ttsRouter from './routes/tts.js';
 
 const app = express();
@@ -24,6 +25,7 @@ app.use('/api/call', callRouter);
 app.use('/api/usage', usageRouter);
 app.use('/api/words', wordsRouter);
 app.use('/api/map', mapRouter);
+app.use('/api/admin', adminRouter);
 app.use('/api/tts', ttsRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
 

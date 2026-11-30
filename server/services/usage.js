@@ -102,3 +102,34 @@ export function dailyLimitReached() {
   const { enabled, provider, model, dailyLimit } = config.llm;
   return Boolean(enabled && dailyLimit && todayCount(provider, model) >= dailyLimit);
 }
+
+// ---- Voice (TTS) usage: Sarvam bills by characters, so count them per day ----
+db.exec(`CREATE TABLE IF NOT EXISTS tts_usage (
+  day        TEXT,
+  provider   TEXT,
+  model      TEXT,
+  requests   INTEGER DEFAULT 0,
+  chars      INTEGER DEFAULT 0,
+  failures   INTEGER DEFAULT 0,
+  cache_hits INTEGER DEFAULT 0,
+  PRIMARY KEY (day, provider, model)
+)`);
+const ttsUpsert = db.prepare(`
+  INSERT INTO tts_usage (day, provider, model, requests, chars, failures, cache_hits)
+  VALUES (@day, @provider, @model, @requests, @chars, @failures, @cacheHits)
+  ON CONFLICT (day, provider, model) DO UPDATE SET
+    requests = requests + @requests, chars = chars + @chars,
+    failures = failures + @failures, cache_hits = cache_hits + @cacheHits
+`);
+
+export function recordTts({ provider, model, ok = true, chars = 0, cacheHit = false }) {
+  ttsUpsert.run({
+    day: pacificDay(),
+    provider,
+    model: model || '',
+    requests: cacheHit ? 0 : 1,
+    chars: cacheHit || !ok ? 0 : chars,
+    failures: ok ? 0 : 1,
+    cacheHits: cacheHit ? 1 : 0,
+  });
+}

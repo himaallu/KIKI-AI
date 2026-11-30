@@ -85,6 +85,8 @@ const ttsProvider =
 export const config = {
   port: num('PORT', 3000),
   dataDir: read('DATA_DIR') || path.resolve(__dirname, '../data'),
+  // Protects /admin and /api/admin. Unset = open (fine on your own machine, not on a public link).
+  adminPassword: read('ADMIN_PASSWORD') || null,
   webDist: path.resolve(__dirname, '../web/dist'),
 
   llm: {

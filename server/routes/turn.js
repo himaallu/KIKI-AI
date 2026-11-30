@@ -7,6 +7,7 @@ import * as brain from '../services/brain.js';
 import { applyTurnWords } from '../services/words.js';
 import { checkGuardrails, blockedLine, LINES as GUARD, HELPLINE } from '../services/guardrails.js';
 import { config } from '../config.js';
+import { synthesize, ttsEnabled } from '../services/tts.js';
 import { PAIRS } from '../services/languages.js';
 import {
   detectPair, detectGoal, detectName, goalByKey, goalByLabel,
@@ -19,7 +20,13 @@ const router = Router();
 // Express 4 doesn't catch errors from async handlers: pass them to the error middleware.
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+// Start Kiki's natural voice for a line now, so it's ready (or nearly) when the browser asks.
+function warmVoice(text) {
+  if (text && ttsEnabled()) synthesize(text).catch(() => {});
+}
+
 function kikiSays(userId, text, meta = {}) {
+  warmVoice(text);
   return messages.add({ userId, role: 'kiki', text, meta: { voice: true, ...meta } });
 }
 
@@ -32,6 +39,35 @@ function offerCall(userId, pair) {
 
 function setPair(user, pair) {
   return users.update(user.id, { mother_tongue: PAIRS[pair].mother, target_lang: PAIRS[pair].target });
+}
+
+// "My name is…", "myself…", "mera naam…": an answer about their name, not their goal.
+const NAME_STATEMENT = /\b(my name|name is|naam|myself|call me|i am|i'm)\b|नाम/i;
+
+// How many times in a row Kiki has just re-asked this question.
+function reaskCount(userId, step) {
+  let n = 0;
+  for (const m of messages.listChat(userId).reverse()) {
+    if (m.role !== 'kiki') continue;
+    if (m.meta?.reask === step) n++;
+    else break;
+  }
+  return n;
+}
+
+const REASK = {
+  name: 'Sorry, naam samajh nahi aaya. Aapka naam kya hai? Aap type bhi kar sakte ho.',
+};
+
+function goalReask(user, newName) {
+  const t = user.target_lang;
+  const hi = newName ? `Nice to meet you, ${newName}! ` : 'Sorry, samajh nahi aaya. ';
+  const lines = {
+    Hindi: `${hi}${t} kyun seekhni hai? Job, travel, ya family?`,
+    Tamil: `${newName ? `Nice to meet you, ${newName}! ` : 'Sorry, puriyala. '}${t} yen kathukkanum? Job, travel, illa family?`,
+    English: `${newName ? `Nice to meet you, ${newName}! ` : "Sorry, I didn't catch that. "}Why do you want to learn ${t}? Work, travel, or family?`,
+  };
+  return lines[user.mother_tongue] || lines.Hindi;
 }
 
 // First-time flow: name → language → goal → level check → daily call time → "Shall I call you now?"
@@ -80,7 +116,7 @@ function answerOffer(user, offer, answer, out) {
 }
 
 router.post('/', wrap(async (req, res) => {
-  const { userId, mode = 'chat', text, sttLang, durationMs, pair, goal, action, messageId, level, callTime } = req.body || {};
+  const { userId, mode = 'chat', text, sttLang, durationMs, pair, goal, action, messageId, level, callTime, typed } = req.body || {};
   let user = typeof userId === 'string' ? users.get(userId) : null;
   if (!user) return res.status(404).json({ error: 'user_not_found' });
   if (mode === 'call') return callTurn(req, res, user);
@@ -131,7 +167,7 @@ router.post('/', wrap(async (req, res) => {
   const spoken = String(text || '').trim().slice(0, 1000);
   out.push(messages.add({
     userId: user.id, role: 'user', text: spoken || '…',
-    meta: { voice: true, durationMs: Number(durationMs) || null },
+    meta: typed ? { voice: false, typed: true } : { voice: true, durationMs: Number(durationMs) || null },
   }));
 
   if (spoken.length < 2) {
@@ -160,15 +196,20 @@ router.post('/', wrap(async (req, res) => {
     return res.json({ user: publicUser(users.get(user.id)), messages: out });
   }
   if (step !== 'ready') {
-    // Name (asked first), and opportunistically from any later answer.
+    // Every answer is checked: if Kiki didn't understand, she asks again in one short line
+    // (at most twice per question, then moves on), instead of saving the wrong thing.
+    const reasks = reaskCount(user.id, step);
+    const hadName = Boolean(user.name);
     const localName = !user.name ? extractName(spoken) : null;
-    if (localName && (step === 'name' || /name|naam|नाम|peyar|hesaru/i.test(spoken))) user = users.update(user.id, { name: localName });
+    const saysName = NAME_STATEMENT.test(spoken);
+    if (localName && (step === 'name' || saysName)) user = users.update(user.id, { name: localName });
 
     // With an AI key, the AI reads longer answers first (it understands "sell to foreign customers"
     // isn't "moving abroad"); keyword detection fills any gaps and is all there is without a key.
     const longAnswer = spoken.split(/\s+/).length >= 4;
     const ai = step !== 'name' || longAnswer ? await brain.extractOnboarding(spoken) : null;
     if (!user.name && ai?.name && (step === 'name' || longAnswer)) user = users.update(user.id, { name: ai.name });
+    const newName = !hadName && user.name ? user.name : null;
 
     let goalPhrase = null;
     if (!publicUser(user).pair) {
@@ -184,15 +225,26 @@ router.post('/', wrap(async (req, res) => {
         if (g) user = users.update(user.id, { goal: g.label });
       }
     }
-    if (step === 'goal' && !user.goal) {
-      // We asked "why?" and got an answer we can't categorise: keep their own words.
-      user = users.update(user.id, { goal: spoken.slice(0, 120) });
-    }
+    const pairNow = publicUser(user).pair;
 
-    if (step === 'name' && !publicUser(user).pair) {
-      // Just the name (or nothing usable): greet them and ask the language question.
-      users.update(user.id, { onboarding_step: 'language' });
+    if (step === 'name' && !pairNow) {
+      if (!user.name && reasks < 2) {
+        out.push(kikiSays(user.id, REASK.name, { reask: 'name' }));
+      } else {
+        users.update(user.id, { onboarding_step: 'language' });
+        out.push(kikiSays(user.id, firstRunSay.afterName(user.name), { chips: 'language' }));
+      }
+    } else if (step === 'language' && !pairNow && newName) {
+      // They told us their name instead of the language: greet them, then ask again.
       out.push(kikiSays(user.id, firstRunSay.afterName(user.name), { chips: 'language' }));
+    } else if (step === 'goal' && !user.goal) {
+      const reason = !ai && !saysName && spoken.split(/\s+/).length >= 3; // no AI to ask: keep a sentence that might be a reason
+      if (reason || reasks >= 2) {
+        user = users.update(user.id, { goal: reason || spoken.split(/\s+/).length >= 3 ? spoken.slice(0, 120) : 'Everyday conversation' });
+        nextOnboardingReplies(user, out);
+      } else {
+        out.push(kikiSays(user.id, goalReask(user, newName), { reask: 'goal', chips: 'goal' }));
+      }
     } else {
       nextOnboardingReplies(user, out, goalPhrase);
     }
@@ -293,6 +345,7 @@ async function callTurn(req, res, user) {
   const w = applyTurnWords(user.id, user.target_lang, out.target_words_user_used_correctly, out.target_words_kiki_introduced);
   // Struggling → Kiki uses less of the new language for the rest of this call.
   const nextDial = out.user_struggling ? brain.lowerCallDial(call.id, user.dial) : dial;
+  warmVoice(out.reply);
   const kiki = messages.add({
     userId: user.id, callId: call.id, role: 'kiki', text: out.reply, kind: 'call',
     meta: {

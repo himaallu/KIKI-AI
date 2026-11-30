@@ -18,5 +18,7 @@ services:
         sync: false
       # Protects your quota on a public link: when Kiki's count reaches this many requests
       # today she switches to the demo script until the daily reset (midnight Pacific).
+      - key: ADMIN_PASSWORD
+        sync: false
       - key: LLM_DAILY_LIMIT
         sync: false

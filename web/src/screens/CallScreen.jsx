@@ -13,7 +13,7 @@ import { listenForTurn } from '../voice/turn.js';
 const LANG_LABEL = { 'hi-IN': 'हिंदी', 'en-IN': 'English', 'ta-IN': 'தமிழ்', 'kn-IN': 'ಕನ್ನಡ' };
 const TIME_UP_LINE = "Time's up for today! Kal phir baat karte hain. Bye!";
 const SILENCE_PROMPT_MS = 6000; // plan: no speech for 6 s → "take your time"; 12 s → easier question
-const FILLER_AFTER_MS = 2500; // Kiki says "Achha…" if the AI takes longer than this
+const FILLER_AFTER_MS = 1600; // Kiki says "Achha…" if the AI takes longer than this
 
 // Kiki's fixed lines on the call, in the mix each pair uses.
 const CALL_LINES = {

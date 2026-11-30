@@ -7,7 +7,7 @@ const short = (s, n = 16) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function buildGraph(data) {
   const hubs = [];
-  const { person, groups, words } = data;
+  const { person, groups } = data;
   if (person.target) {
     hubs.push({
       id: 'hub:lang',
@@ -23,20 +23,16 @@ export function buildGraph(data) {
   }
   for (const g of groups) {
     const shown = g.entities.slice(0, 6);
-    const leaves = shown.map((e) => ({ id: `ent:${e.key}`, kind: 'entity', entityKey: e.key, label: e.name, count: e.facts.length }));
+    const leaves = shown.map((e) => ({
+      id: `ent:${e.key}`,
+      kind: 'entity',
+      entityKey: e.key,
+      // People get their relation ("Priya · sister"); for everything else it's in the details.
+      label: g.key === 'people' && e.relation && e.relation.toLowerCase() !== e.name.toLowerCase() ? `${e.name} · ${e.relation}` : e.name,
+      count: e.facts.length,
+    }));
     if (g.entities.length > shown.length) leaves.push({ id: `more:${g.key}`, kind: 'group', groupKey: g.key, label: `+${g.entities.length - shown.length} more` });
     hubs.push({ id: `hub:${g.key}`, kind: 'group', groupKey: g.key, label: g.label, emoji: g.emoji, color: g.color, leaves });
-  }
-  const wordLeaves = [...words.canSay.slice(0, 3).map((w) => `★ ${w}`), ...words.understands.slice(0, 2)];
-  if (wordLeaves.length) {
-    hubs.push({
-      id: 'hub:words',
-      kind: 'words',
-      label: 'Words',
-      emoji: '⭐',
-      color: '#C49A1A',
-      leaves: wordLeaves.slice(0, 4).map((w, i) => ({ id: `word:${i}`, kind: 'words', label: w })),
-    });
   }
   return hubs;
 }
@@ -44,7 +40,7 @@ export function buildGraph(data) {
 function layout(hubs, links, w, h) {
   const cx = w / 2;
   const cy = h / 2;
-  const rx2 = Math.max(80, w / 2 - (w < 480 ? 86 : 104)); // room for outer labels
+  const rx2 = Math.max(80, w / 2 - (w < 480 ? 86 : 128)); // room for outer labels
   const ry2 = Math.max(80, h / 2 - 34);
   const rx1 = rx2 * (w < 480 ? 0.56 : 0.5);
   const ry1 = ry2 * (w < 480 ? 0.56 : 0.5);
@@ -230,8 +226,7 @@ export default function MemoryGraph({ data, selectedId, onSelect, height }) {
                 strokeWidth={4}
                 paintOrder="stroke"
               >
-                {short(n.label, isHub ? (small ? 12 : 18) : small ? 10 : 20)}
-                {!isHub && n.count > 1 ? ` · ${n.count}` : ''}
+                {short(n.label, isHub ? (small ? 12 : 18) : small ? 12 : 21)}
               </text>
             </g>
           );

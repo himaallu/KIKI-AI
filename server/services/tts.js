@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
 import { post, LlmError } from './llm.js';
-import { recordRequest, nextPacificMidnight } from './usage.js';
+import { recordRequest, recordTts, nextPacificMidnight } from './usage.js';
 
 const STYLE = 'Say warmly and playfully, like a cheerful young Indian friend';
 const cacheDir = path.join(config.dataDir, 'tts-cache');
@@ -141,17 +141,24 @@ export async function synthesize(rawText) {
   const text = clean(rawText);
   if (!text) throw new LlmError('empty');
   const file = cachePath(text);
-  if (fs.existsSync(file)) return file;
+  const provider = config.tts.provider;
+  const model = provider === 'sarvam' ? 'bulbul:v4-flash' : config.tts.geminiModel;
+  if (fs.existsSync(file)) {
+    recordTts({ provider, model, cacheHit: true });
+    return file;
+  }
   if (inFlight.has(file)) return inFlight.get(file);
   const job = (async () => {
     const t0 = Date.now();
     try {
       const audio = config.tts.provider === 'sarvam' ? await sarvamTts(text) : await geminiTts(text);
       fs.writeFileSync(file, audio);
+      recordTts({ provider, model, chars: text.length });
       console.log(`[tts] ${config.tts.provider} · ${Date.now() - t0} ms · ${text.length} chars`);
       prune();
       return file;
     } catch (e) {
+      recordTts({ provider, model, ok: false });
       // A daily quota error: use the browser voice until the reset (midnight Pacific).
       if (e.rateLimited && !e.perMinute && !/budget/.test(e.message)) {
         pausedUntil = Date.parse(nextPacificMidnight());

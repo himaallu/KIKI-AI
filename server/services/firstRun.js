@@ -41,6 +41,7 @@ export function devanagariToLatin(word) {
 
 const NOT_NAMES = new Set(
   ('hi hello hey hii kiki ji my name is naam mera mere main mein hoon hu hun hai i am im it its this here ok okay yes haan han na nahi sorry ' +
+    'myself call me side speaking good morning evening namaste namaskar vanakkam why what want job work travel family because ' +
     'english hindi tamil kannada learning learn speak friend dost good fine thanks thank you please the a an mujhe aap tum ' +
     'हाय हेलो नाम मेरा है हूं हूँ मैं जी किकी कीकी कुकी').split(/\s+/),
 );
@@ -61,7 +62,8 @@ export function extractName(text) {
   const t = String(text || '').trim();
   const patterns = [
     /\bmy name(?:'s| is)\s+([\p{L}\p{M}'-]+)/iu,
-    /\b(?:i am|i'm|im|this is|it's|its)\s+([\p{L}\p{M}'-]+)/iu,
+    /\b(?:i am|i'm|im|this is|it's|its|myself|call me|you can call me)\s+([\p{L}\p{M}'-]+)/iu,
+    /\b([\p{L}\p{M}'-]+)\s+(?:this side|here|speaking)\b/iu,
     /\b(?:mera|mere|mero)\s+naam\s+([\p{L}\p{M}'-]+)/iu,
     /मेरा\s+नाम\s+([\p{L}\p{M}]+)/u,
     /\bmain\s+([\p{L}\p{M}'-]+)\s+(?:hoon|hun|hu)\b/iu,

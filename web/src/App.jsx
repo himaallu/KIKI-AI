@@ -8,6 +8,8 @@ import RecapCard from './screens/RecapCard.jsx';
 import Toast from './components/Toast.jsx';
 import IncomingCall from './screens/IncomingCall.jsx';
 import MemoryScreen from './screens/MemoryScreen.jsx';
+import ContactChat from './screens/ContactChat.jsx';
+import { contactById } from './layout/contacts.js';
 import Sidebar, { NavRail } from './layout/Sidebar.jsx';
 import * as player from './voice/player.js';
 
@@ -56,7 +58,8 @@ const seenKey = (id) => `kiki_seen_${id}`;
 export default function App() {
   const isDesktop = useIsDesktop();
   const [tab, setTab] = useState('chats'); // left side: chats | calls | memory | words
-  const [pane, setPane] = useState('chat'); // right side: chat | memory | words | settings
+  const [pane, setPane] = useState('chat'); // right side: chat | memory | words | settings | contact
+  const [contactId, setContactId] = useState(null);
   const [mobileView, setMobileView] = useState('pane'); // phones show the list or the open pane
   const [map, setMap] = useState(null);
   const [mapError, setMapError] = useState(false);
@@ -121,7 +124,7 @@ export default function App() {
       if (body.text !== undefined) {
         setMessages((m) => [
           ...m,
-          { id: tempId, role: 'user', text: body.text || '…', kind: 'chat', created_at: new Date().toISOString(), meta: { voice: true, durationMs: body.durationMs } },
+          { id: tempId, role: 'user', text: body.text || '…', kind: 'chat', created_at: new Date().toISOString(), meta: body.typed ? { voice: false, typed: true } : { voice: true, durationMs: body.durationMs } },
         ]);
       }
       setPending(true);
@@ -316,6 +319,12 @@ export default function App() {
             map={map}
             onOpenSettings={openSettings}
             onReset={reset}
+            openContact={isDesktop && pane === 'contact' ? contactId : null}
+            onOpenContact={(id) => {
+              setContactId(id);
+              setPane('contact');
+              setMobileView('pane');
+            }}
             mobileMemory={memory}
             mobileWords={user && <WordsScreen user={user} embedded refreshKey={messages.length} onClose={closePane} />}
           />
@@ -342,6 +351,9 @@ export default function App() {
           />
         </div>
         {isDesktop && pane === 'memory' && memory}
+        {pane === 'contact' && contactById(contactId) && (
+          <ContactChat contact={contactById(contactId)} onBack={() => setMobileView('list')} onOpenKiki={openChat} />
+        )}
         {isDesktop && pane === 'words' && user && <WordsScreen user={user} refreshKey={messages.length} onClose={closePane} />}
         {pane === 'settings' && user && (
           <SettingsScreen

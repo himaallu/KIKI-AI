@@ -218,7 +218,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
   const chips =
     step === 'language'
       ? { label: 'Or tap your language pair:', options: PAIR_CHIPS, pick: (v) => send({ pair: v }) }
-      : step === 'goal' && !browserSttSupported
+      : step === 'goal'
         ? { label: 'Why do you want to learn?', options: GOAL_CHIPS, pick: (v) => send({ goal: v }) }
         : step === 'level'
           ? { label: 'Not now?', options: [{ value: 'skip', label: 'Skip this' }], pick: () => send({ level: 'skip' }) }
@@ -227,14 +227,23 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
             : null;
 
   const hint = !browserSttSupported
-    ? 'Voice needs Google Chrome'
+    ? 'Type a message (voice needs Chrome)'
     : {
-        name: 'Hold the mic and say your name',
-        language: 'Hold the mic: which language, and why?',
-        goal: 'Hold the mic: why do you want to learn?',
-        level: `Hold the mic: talk about your day in ${user?.target_lang || 'it'}`,
-        calltime: 'Hold the mic: when should Kiki call?',
-      }[step] || 'Hold the mic to send a voice note';
+        name: 'Type your name, or hold the mic',
+        language: 'Which language, and why?',
+        goal: 'Why do you want to learn?',
+        level: `Talk about your day in ${user?.target_lang || 'it'}`,
+        calltime: 'When should Kiki call?',
+      }[step] || 'Type a message or hold the mic';
+  const [draft, setDraft] = useState('');
+  const sendTyped = (e) => {
+    e?.preventDefault();
+    const t = draft.trim();
+    if (!t || pending || !user) return;
+    setDraft('');
+    player.stop();
+    send({ text: t.slice(0, 1000), typed: true, sttLang: lang });
+  };
 
   const seconds = Math.floor(elapsed / 1000);
 
@@ -308,7 +317,7 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
         <QuickReplies label={chips.label} options={chips.options} onPick={chips.pick} disabled={pending} />
       )}
 
-      <footer className="flex items-center gap-2 bg-wa-panel px-3 pt-2 pb-safe md:px-4" data-noautoplay="">
+      <form onSubmit={sendTyped} className="flex items-center gap-2 bg-wa-panel px-3 pt-2 pb-safe md:px-4" data-noautoplay="">
         <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full bg-white px-3">
           {recording ? (
             <>
@@ -329,10 +338,31 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
               >
                 {langInfo.label}
               </button>
-              <span className="truncate text-sm text-wa-muted">{hint}</span>
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={hint}
+                maxLength={1000}
+                enterKeyHint="send"
+                autoComplete="off"
+                className="min-w-0 flex-1 bg-transparent text-[15px] text-wa-ink outline-none placeholder:text-wa-muted"
+                aria-label="Type a message"
+              />
             </>
           )}
         </div>
+        {draft.trim() && !recording ? (
+          <button
+            type="submit"
+            disabled={pending || !user}
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-wa-accent text-white shadow-md disabled:opacity-50"
+            aria-label="Send"
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+              <path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z" />
+            </svg>
+          </button>
+        ) : (
         <MicButton
           lang={lang}
           disabled={pending || !user}
@@ -349,7 +379,8 @@ export default function ChatScreen({ status, statusError, usage, user, messages,
             send({ text, sttConfidence: confidence, sttLang: lang, durationMs: Math.round(durationMs) });
           }}
         />
-      </footer>
+        )}
+      </form>
 
       <VoicePicker open={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} status={status} />
       <UsageSheet open={usageOpen} onClose={() => setUsageOpen(false)} />
