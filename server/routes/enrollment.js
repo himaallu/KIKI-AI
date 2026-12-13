@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
-import { joinJourney, intro, journeyReply, redeem, queueDue } from '../services/whatsappJourney.js';
+import { joinJourney, practiceReady, intro, journeyReply, redeem, queueDue } from '../services/whatsappJourney.js';
 import { finishExpired } from '../services/finishCall.js';
 import { recordSource } from '../services/source.js';
 import { db, users } from '../db.js';
@@ -65,7 +65,10 @@ export function session(req) {
 
 export const enrollment = Router();
 enrollment.use((_req,res,next) => { res.set('Cache-Control','no-store'); next(); });
-enrollment.get('/session', (req,res) => res.json({ signedIn: Boolean(session(req)), channel:'whatsapp', chatUrl:chatUrl() }));
+enrollment.get('/session', (req,res) => {
+  const id = session(req);
+  res.json({ signedIn: Boolean(id), ready: Boolean(id && practiceReady(id)), channel:'whatsapp', chatUrl:chatUrl() });
+});
 enrollment.post('/logout', (req,res) => {
   db.prepare('DELETE FROM login_sessions WHERE digest=?').run(hash(cookie(req) || ''));
   res.clearCookie('kiki_session', { path: '/' }).sendStatus(204);
@@ -91,7 +94,7 @@ enrollment.post('/start', (req,res) => {
     db.prepare('INSERT INTO login_attempts(id,phone,source,created,digest,entry_code) VALUES(?,?,?,?,?,?)').run(id,phone,source,now,hash(id+code),String(req.body.src || '').slice(0,50));
     enqueue.run(phone,code,'code',id,now,now+ttl);
   })();
-  res.status(202).json({ challenge:id, channel:'whatsapp' });
+  res.status(202).json({ validMinutes:rules.otpValidMinutes, challenge:id, channel:'whatsapp' });
 });
 enrollment.post('/verify', (req,res) => {
   const {challenge,code} = req.body;
@@ -108,7 +111,7 @@ enrollment.post('/verify', (req,res) => {
   if (attempt.digest.length !== 64 || !timingSafeEqual(Buffer.from(hash(challenge+code)),Buffer.from(attempt.digest)))
     return wrongCode(attempt.phone,now) ? res.status(429).json(lockedReply) : denied();
   const value = token();
-  db.transaction(() => {
+  const ready = db.transaction(() => {
     db.prepare('DELETE FROM otp_locks WHERE phone=?').run(attempt.phone);
     db.prepare('UPDATE login_attempts SET guesses=? WHERE id=?').run(rules.otpMaxWrong,challenge);
     const existing = db.prepare('SELECT learner FROM enrollments WHERE phone=?').get(attempt.phone);
@@ -120,17 +123,20 @@ enrollment.post('/verify', (req,res) => {
     if (joinJourney(id)) recordSource(id,attempt.entry_code);
     const stage=db.prepare('SELECT stage FROM wa_journey WHERE learner=?').get(id).stage;
     const greeting=stage==='age' ? intro : stage==='underage' ? 'Kiki practice is for adults aged 18 and over.'
-      : stage==='ready' ? 'Welcome back! Say “call” when you’re ready to practise with me.'
+      : stage==='ready' ? 'Welcome back! Ready for a practice call? Say “yes” or “call” to start, or tell me a time.'
       : stage==='deadline' ? 'Welcome back! Is there a date you’re getting ready for? Send me a voice note, or say “no deadline”.'
       : 'Welcome back! Send me a voice note about why you want to feel more confident speaking English.';
+    // Replace an unsent greeting from an earlier stage without touching a leased delivery.
+    if (stage==='ready') db.prepare("UPDATE outbound_notes SET payload=? WHERE phone=? AND type='voice' AND available<=?").run(greeting,attempt.phone,now);
     const pending=db.prepare("SELECT 1 FROM outbound_notes WHERE phone=? AND type='voice' AND expires>?").get(attempt.phone,now);
     if (!pending) {
       enqueue.run(attempt.phone,greeting,'voice',challenge,now,now+86400000);
       logOutbound(id,'welcome','verified_signup',{now});
     }
     db.prepare('INSERT INTO login_sessions VALUES(?,?,?)').run(hash(value),id,now+sessionAge);
+    return practiceReady(id);
   })();
-  setSessionCookie(res,req,'kiki_session',value).json({signedIn:true,chatUrl:chatUrl()});
+  setSessionCookie(res,req,'kiki_session',value).json({signedIn:true,ready,chatUrl:chatUrl()});
 });
 
 enrollment.post('/join', (req,res)=>{

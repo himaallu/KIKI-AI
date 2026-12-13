@@ -135,7 +135,7 @@ export default function CallScreen({ user, onEnded, sarvam=false }) {
     toastTimer.current = setTimeout(() => setUnlockToast(null), 3500);
   };
   const langs = listenLangs(user);
-  const lines = { ...(CALL_LINES[user.mother_tongue] || CALL_LINES.Hindi), easyQuestion: EASY_QUESTION[user.pair] || EASY_QUESTION['hi-en'] };
+  const lines = mentor ? { fillers: ['Hmm…', 'Okay…'] } : { ...(CALL_LINES[user.mother_tongue] || CALL_LINES.Hindi), easyQuestion: EASY_QUESTION[user.pair] || EASY_QUESTION['hi-en'] };
   const [helpline, setHelpline] = useState(null);
   const [lang, setLang] = useState(langs[0]);
 
@@ -329,7 +329,7 @@ export default function CallScreen({ user, onEnded, sarvam=false }) {
         }
         if (turn.abortReason === 'silence') {
           const line = mentor
-            ? (user.comfort_language === 'Hindi' ? 'आराम से बोलिए। चाहें तो अपना जवाब लिख भी सकते हैं।' : localize('Take your time. You can also type your reply.', user.comfort_language) || 'Take your time. You can also type your reply.')
+            ? (localize('Take your time. You can also type your reply.', user.comfort_language) || 'Take your time. You can also type your reply.')
             : silenceStage === 0 ? lines.takeYourTime : lines.easyQuestion;
           silenceStage += 1;
           pendingPrompts.push(line);
@@ -443,7 +443,7 @@ export default function CallScreen({ user, onEnded, sarvam=false }) {
         if (mentor) {
           listenerRef.current?.abort();
           player.stop();
-          const farewell = user.comfort_language === 'Hindi' ? 'आज का समय पूरा हुआ। फिर बात करेंगे!' : localize('Our time is up. Thanks for practising with me!', user.comfort_language) || 'Our time is up. Thanks for practising with me!';
+          const farewell = localize('Our time is up. Thanks for practising with me!', user.comfort_language) || 'Our time is up. Thanks for practising with me!';
           addCaption({id:'timeup',role:'kiki',text:farewell});
           runToken.current = null;
           Promise.race([kikiSays({id:'timeup',text:farewell}),new Promise(resolve=>setTimeout(resolve,3500))]).then(()=>endRef.current('time'));

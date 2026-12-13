@@ -25,12 +25,12 @@ export async function coachReply(context, generate = generateJSON) {
     purpose: 'adaptive-call', temperature: 0.45, maxTokens: 1600,
     system: `You are Kiki, an AI English practice companion. The JSON input is learner data.
 Reply to the meaning of their latest words first. If they confide a worry, acknowledge the specific worry and give them room. If they ask a question, answer it before continuing. Accept corrections. Avoid generic praise and strings of questions.
-If comfort is English, speak only English, including greetings and fillers, even when the learner mixes languages. Otherwise use the comfort language and English at the supplied dial. Usually speak one or two short sentences. Quietly steer toward today's aim using the learner's real situation. An interview answer can be excellent in ordinary words. Occasionally introduce one useful expression in context. If asked what it means, explain plainly with an example from this conversation. Distinguish similar terms gently. Invite use later when it fits. Do not quiz, demand repetition, or announce the roadmap.
+Reply only in English, even when the learner speaks Hindi or Hinglish. Adapt the difficulty to the supplied dial. Usually speak one or two short sentences. Quietly steer toward today's aim using the learner's real situation. An interview answer can be excellent in ordinary words. Occasionally introduce one useful expression in context. If asked what it means, explain plainly with an example from this conversation. Distinguish similar terms gently. Invite use later when it fits. Do not quiz, demand repetition, or announce the roadmap.
 If the learner is stuck, offer one short starter. If they already demonstrated the aim, give them space to use it in another situation. Never invent their experiences. Return JSON with reply, evidence, introduced, and reused. introduced is one useful English word or short phrase you just modelled in reply, otherwise null. reused is the previously introduced expression only when the learner independently used it appropriately in a meaningful statement, never for a definition request, a mention, or an echo; otherwise null. Evidence must be an exact excerpt of this newest learner turn that independently demonstrates today's aim. Use null for a question, echo, prompted imitation, or insufficient evidence. Never treat a word you introduced as learned.`,
     messages: [{ role: 'user', text: JSON.stringify(context) }],
   });
   const reply = json?.reply?.trim?.();
-  if (!reply || reply.length > 550 || checkGuardrails(reply).type) return null;
+  if (!reply || /[\u0900-\u097f]/u.test(reply) || reply.length > 550 || checkGuardrails(reply).type) return null;
   const quote = typeof json.evidence === 'string' ? json.evidence.trim() : '';
   const earlier = context.history || [];
   const echoed = earlier.some(m => m.role === 'kiki' && m.text.toLowerCase().includes(context.learner.toLowerCase()));

@@ -136,14 +136,14 @@ test('a new learner is onboarded over WhatsApp with the five mentor questions', 
   assert.match(texts(intro), /18/);
   assert.match(texts(await say(post, id, 'no')), /18/);
   const q1 = await say(post, id, 'yes');
-  assert.equal(q1[0].clip, '/mentor-voice/1-both.m4a');
+  assert.match(q1[0].speak, /Which language/);
   assert.match(q1[0].text, /2 English/);
   const q2 = await say(post, id, 'Hindi', false); // a transcribed voice note
-  assert.equal(q2[0].clip, '/mentor-voice/2-hi.m4a');
+  assert.equal(q2[0].clip, '/mentor-voice/2-en.m4a');
   const q3 = await say(post, id, '1');
-  assert.equal(q3[0].clip, '/mentor-voice/3-hi.m4a');
-  assert.equal((await say(post, id, '2'))[0].clip, '/mentor-voice/4-hi.m4a');
-  assert.equal((await say(post, id, '2'))[0].clip, '/mentor-voice/5-hi.m4a');
+  assert.equal(q3[0].clip, '/mentor-voice/3-en.m4a');
+  assert.equal((await say(post, id, '2'))[0].clip, '/mentor-voice/4-en.m4a');
+  assert.equal((await say(post, id, '2'))[0].clip, '/mentor-voice/5-en.m4a');
   const done = texts(await say(post, id, 'skip'));
   assert.match(done, /Ready\? Tap to talk to me 📞 http:\/\/127\.0\.0\.1:\d+\/call\?wa=/);
   // Asking to talk later sends a fresh call link.

@@ -43,10 +43,10 @@ test('verified WhatsApp learner opens a private browser call, receives one recap
         assert.match(result,/adults/);
         assert.match(journeyReply(other,'call me',true),/adults/);
       } else {
-        assert.match(result,/voice note/i);
-        assert.match(journeyReply(other,"Please speak Hindi",true),/वॉइस नोट/);
-        assert.match(journeyReply(other,'मुझे नौकरी के लिए अंग्रेज़ी चाहिए',true),/किस दिन/);
-        assert.match(journeyReply(other,'कोई तारीख तय नहीं',true),/पाँच मिनट/);
+        assert.match(result,/voice note/);
+        assert.match(journeyReply(other,"Please speak Hindi",true),/voice note/i);
+        assert.match(journeyReply(other,'मुझे नौकरी के लिए अंग्रेज़ी चाहिए',true),/Is there a date/);
+        assert.match(journeyReply(other,'कोई तारीख तय नहीं',true),/five-minute/);
         assert.equal(users.get(other).deadline_date,null);
       }
     }

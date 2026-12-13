@@ -20,7 +20,7 @@ test('no-key mentor journey, attribution, resume, isolation and first-call hando
   const {missionFor:localMission}=await import('../services/mentorCall.js');
   assert.equal(localMission({goal_category:'job',comfort_language:'Tamil'}).prompt,'உங்கள் வேலையில் நீங்கள் என்ன செய்கிறீர்கள்?');
   assert.equal(localMission({goal_category:'personal',comfort_language:'Telugu'}).prompt,'ఈ రోజు మీరు చేసిన ఒక పని చెప్పండి.');
-  assert.match(localMission({goal_category:'job',comfort_language:'Other'}).prompt,/आप अपने काम में क्या करते हैं\? What do you do at work\?/);
+  assert.match(localMission({goal_category:'job',comfort_language:'Other'}).prompt,/^What do you do at work\?/);
   const app=express().use('/mentor-api',mentor),s=await new Promise(resolve=>{const server=app.listen(0,'127.0.0.1',()=>resolve(server));});
   t.after(async()=>{await new Promise(r=>s.close(r));db.close();rmSync(dir,{recursive:true,force:true});});
   const url='http://127.0.0.1:'+s.address().port+'/mentor-api/';

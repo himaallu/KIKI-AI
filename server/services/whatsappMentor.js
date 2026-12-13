@@ -76,22 +76,22 @@ const COPY = {
 
 // The learner's language index, and the text in it (Tamil/Telugu and Other add English).
 function langIndex(u) {
-  return { English: 0, Hindi: 1, Tamil: 2, Telugu: 3 }[u.comfort_language] ?? -1;
+  return { English: 0, Hindi: 0, Tamil: 2, Telugu: 3 }[u.comfort_language] ?? 0;
 }
 function t(u, key) {
   const c = COPY[key], i = langIndex(u);
   if (i === 0 || i === 1) return c[i];
   if (i > 1 && c[i]) return c[i] + '\n' + c[0];
-  return c[1] + '\n' + c[0];
+  return c[0];
 }
-const clipLang = (u) => (u.comfort_language === 'Hindi' ? 'hi' : u.comfort_language === 'English' ? 'en' : 'both');
+const clipLang = () => 'en';
 
 function question(u, step) {
   if (step === 1) {
-    return { clip: '/mentor-voice/1-both.m4a', text: COPY.q1[1] + '\n' + COPY.q1[0] + '\n\n1 हिंदी · 2 English · 3 தமிழ் · 4 తెలుగు · 5 Other' };
+    return { speak: COPY.q1[0], text: COPY.q1[0] + ' 1 Hindi · 2 English · 3 Tamil · 4 Telugu · 5 Other' };
   }
   const q = t(u, 'q' + step);
-  const i = Math.max(1, langIndex(u));
+  const i = langIndex(u);
   const options =
     step === 2 ? COPY.goals[i].map((g, n) => n + 1 + ' ' + g).join('\n')
       : step === 3 ? t(u, 'q3hint')
@@ -148,9 +148,9 @@ export async function whatsappMessage({ id, text = '', typed = true, code = null
       db.prepare('UPDATE users SET mentor_step=1,adult_at=? WHERE id=? AND mentor_step=0').run(new Date().toISOString(), id);
       return { replies: [question(users.get(id), 1)] };
     }
-    if (u.mentor_step === 0 && /^(no|n|nahi|nahin|नहीं)\b/i.test(text)) return { replies: [{ text: COPY.adultsOnly.join('\n') }] };
+    if (u.mentor_step === 0 && /^(no|n|nahi|nahin|नहीं)\b/i.test(text)) return { replies: [{ text: COPY.adultsOnly[0] }] };
     db.prepare('UPDATE users SET mentor_step=0 WHERE id=?').run(id);
-    return { replies: [{ speak: COPY.intro[1], text: COPY.intro[0] + '\n\n' + COPY.intro[1] }] };
+    return { replies: [{ speak: COPY.intro[0], text: COPY.intro[0] }] };
   }
 
   const step = u.mentor_step;

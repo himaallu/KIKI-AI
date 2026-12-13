@@ -35,17 +35,14 @@ export const intro = 'Hi, I’m Kiki, your AI English speaking partner. Are you 
 const adultsOnly = 'Thank you for telling me. Kiki is only for adults aged '+AGE+' and over, so we can’t practise together. Take care 🌼';
 const firstCallMinutes = () => bankLimits().trialMinutes;
 const minuteWords = ['zero','one','two','three','four','five','six','seven','eight','nine','ten'];
-const minuteWordsHi = ['शून्य','एक','दो','तीन','चार','पाँच','छह','सात','आठ','नौ','दस'];
 const goalPrompt = 'Why would you like to feel more confident speaking English? Tell me in a voice note.';
 const goalQuestions = {
   English: goalPrompt,
-  Hindi: 'एक छोटा वॉइस नोट भेजिए। आप किस मौके पर अंग्रेज़ी बोलने में ज़्यादा आत्मविश्वास चाहते हैं?',
   Tamil: 'எந்தச் சூழலில் ஆங்கிலம் பேசத் தன்னம்பிக்கை வேண்டும்? ஒரு குரல் செய்தியில் சொல்லுங்கள்.',
   Telugu: 'ఎలాంటి సందర్భంలో ఇంగ్లీష్ మరింత ధైర్యంగా మాట్లాడాలనుకుంటున్నారు? వాయిస్ నోట్ పంపండి.',
 };
 const deadlineQuestions = {
   English: 'Is there a date you’re getting ready for? You can say Friday, in two weeks, or no deadline.',
-  Hindi: 'किस दिन तक आप तैयार होना चाहेंगे? कोई तारीख तय नहीं है तो वह भी ठीक है।',
   Tamil: 'எந்தத் தேதிக்குள் தயாராக விரும்புகிறீர்கள்? தேதி எதுவும் இல்லை என்றாலும் பரவாயில்லை.',
   Telugu: 'మీరు ఎప్పటిలోగా సిద్ధంగా ఉండాలనుకుంటున్నారు? గడువు లేకపోయినా పరవాలేదు.',
 };
@@ -61,7 +58,17 @@ const day = 24 * hour;
 const indiaOffset = 5.5 * hour;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const indiaDate = now => new Date(now + indiaOffset).toISOString().slice(0,10);
+// A verified adult may have completed onboarding before the WhatsApp journey existed.
+export function practiceReady(id) {
+  const u = users.get(id);
+  return u?.mentor_step === 6 && Boolean(u.adult_at) &&
+    db.prepare('SELECT stage FROM wa_journey WHERE learner=?').get(id)?.stage !== 'underage';
+}
 export function joinJourney(id) {
+  if (practiceReady(id)) {
+    db.prepare("INSERT INTO wa_journey(learner,stage) VALUES(?,'ready') ON CONFLICT(learner) DO UPDATE SET stage='ready' WHERE stage!='ready'").run(id);
+    return 0;
+  }
   const added=db.prepare("INSERT OR IGNORE INTO wa_journey(learner,stage) VALUES(?,'age')").run(id).changes;
   if(added) db.prepare("UPDATE users SET comfort_language='English' WHERE id=?").run(id);
   return added;
@@ -96,7 +103,6 @@ function startPractice(id, when) {
     WHERE id=?`).run(when.deadline_date,when.plan_length_days,id);
   update(id,'ready');
   const lang=users.get(id).comfort_language;
-  if(lang==='Hindi') return 'क्या हम '+(minuteWordsHi[firstCallMinutes()]||firstCallMinutes())+' मिनट इसकी प्रैक्टिस करें? अभी शुरू करने के लिए “कॉल करो” कहिए, या अपना समय बताइए।';
   if (lang==='Tamil') return firstCallMinutes()+' நிமிடம் சேர்ந்து பேசிப் பயிற்சி செய்யலாமா?';
   if (lang==='Telugu') return firstCallMinutes()+' నిమిషాలు కలిసి మాట్లాడి సాధన చేద్దామా?';
   return offer();
@@ -106,7 +112,7 @@ function respond(j,text,now) {
   const risk=checkGuardrails(text);
   if(risk.type==='crisis') { logSafety({userId:id,channel:'whatsapp',kind:'crisis'}); return LINES.crisis; }
   // Off-topic (romance, medical, legal, money, politics…): one kind line, then back to practice.
-  if(risk.type==='blocked') return blockedLine(risk.topic,users.get(id)?.comfort_language||'English',1);
+  if(risk.type==='blocked') return blockedLine(risk.topic,'English',1);
   const command=readCommand(text,now);
   const user=users.get(id);
   if (command?.type==='stop') {
@@ -119,8 +125,9 @@ function respond(j,text,now) {
   if (j.paused) db.prepare('UPDATE wa_journey SET paused=0 WHERE learner=?').run(id);
   if (command?.type==='human') return say(user,'human');
   if(j.stage==='underage') return adultsOnly;
-  const selected=requestedLanguage(text);
-  const lang=selected || user.comfort_language || 'English';
+  const requested=requestedLanguage(text);
+  const selected=requested==='Hindi' ? 'English' : requested;
+  const lang=selected || (goalQuestions[user.comfort_language] ? user.comfort_language : 'English');
   if(selected) {
     db.prepare('UPDATE users SET comfort_language=? WHERE id=?').run(selected,id);
     if(j.stage==='age') return intro;
@@ -186,10 +193,13 @@ function respond(j,text,now) {
     db.prepare('UPDATE wa_journey SET next_at=NULL,is_requested=0 WHERE learner=?').run(id);
     return say(user,'later');
   }
-  if (command?.type==='now') return invitation(id,now);
+  if (command?.type==='now' || /^yes[ ,]+i want to (?:learn|practise|practice) english[.! ]*$/i.test(text)) return invitation(id,now);
   return say(user,'nudge');
 }
 export const journeyReply=db.transaction((id,raw,voice,now=Date.now())=>{
+  // Only repair a missing or incomplete journey for a previously verified adult.
+  const stage = db.prepare('SELECT stage FROM wa_journey WHERE learner=?').get(id)?.stage;
+  if (stage !== 'ready' && users.get(id)?.mentor_step === 6) joinJourney(id);
   const j=db.prepare('SELECT * FROM wa_journey WHERE learner=?').get(id);
   if(!j) return null;
   const text=String(raw||'').trim().slice(0,2000);
@@ -236,12 +246,18 @@ export function queuePracticeRecap(user, call, recap, seconds) {
 
 // Call settings for the dashboard, or null if this learner has no WhatsApp reminders.
 export function journeySettings(id) {
+  // Only repair a missing or incomplete journey for a previously verified adult.
+  const stage = db.prepare('SELECT stage FROM wa_journey WHERE learner=?').get(id)?.stage;
+  if (stage !== 'ready' && users.get(id)?.mentor_step === 6) joinJourney(id);
   const j=db.prepare('SELECT * FROM wa_journey WHERE learner=?').get(id);
   return j ? {dailyTime:j.daily_time||null,quietStart:j.quiet_start||QUIET_START,quietEnd:j.quiet_end||QUIET_END,paused:Boolean(j.paused)} : null;
 }
 // Saves dashboard settings (already validated). Pausing drops queued reminders; the next
 // daily reminder is rescheduled from the new time.
 export const saveJourneySettings=db.transaction((id,{dailyTime,quietStart,quietEnd,paused},now=Date.now())=>{
+  // Only repair a missing or incomplete journey for a previously verified adult.
+  const stage = db.prepare('SELECT stage FROM wa_journey WHERE learner=?').get(id)?.stage;
+  if (stage !== 'ready' && users.get(id)?.mentor_step === 6) joinJourney(id);
   const j=db.prepare('SELECT * FROM wa_journey WHERE learner=?').get(id);
   if(!j) return false;
   const next={daily_time:dailyTime===undefined?j.daily_time:dailyTime,quiet_start:quietStart??j.quiet_start,

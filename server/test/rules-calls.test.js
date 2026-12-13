@@ -31,7 +31,7 @@ test.before(async () => {
   server = await new Promise((resolve) => { const s = landingServer(app).listen(0, '127.0.0.1', () => resolve(s)); });
   url = 'http://127.0.0.1:' + server.address().port;
 });
-test.after(async () => { await new Promise((r) => server.close(r)); db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+test.after(async () => { await new Promise((r) => server.close(r)); await new Promise(setImmediate); db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 let seq = 0;
 function learner(id, { lang = 'English', whatsapp = false } = {}) {

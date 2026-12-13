@@ -70,9 +70,9 @@ test('"बाद में" gets a short reply with no link; "कल शाम 6
   const now = at(D, '09:00');
   const hi = learner('hindi-learner', { lang: 'Hindi' });
   const later = journeyReply(hi, 'बाद में', true, now);
-  assert.equal(later, 'ठीक है। जब तैयार हों, “call” लिखिए।');
+  assert.equal(later, 'Of course. Say “call” whenever you’re ready.');
   assert.doesNotMatch(later, /https?:|\{\{link/);
-  assert.equal(journeyReply(hi, 'कल शाम 6 बजे', true, now), 'पक्का, कल 6 PM ⏰');
+  assert.equal(journeyReply(hi, 'कल शाम 6 बजे', true, now), 'Done, 6 PM tomorrow ⏰');
   assert.equal(journey(hi).next_at, at('2027-01-11', '18:00'));
   assert.equal(journey(hi).is_requested, 1);
   const en = learner('english-learner');

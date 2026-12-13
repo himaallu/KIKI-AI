@@ -73,7 +73,8 @@ const goalWords = {
   hi: { job: 'इंटरव्यू', study: 'परीक्षा', abroad: 'विदेश यात्रा', personal: 'अपने ख़ास दिन' },
 };
 const goalPractice = { job: 'your interview', study: 'your studies', abroad: 'life abroad', personal: 'everyday conversations' };
-export const langOf = (user) => (user?.comfort_language === 'Hindi' ? 'hi' : 'en');
+// Input language never opts a learner into Hindi replies.
+export const langOf = () => 'en';
 const lifetimeHi = () => (rules.linkValidMinutes % 60 ? rules.linkValidMinutes + ' मिनट' : rules.linkValidMinutes / 60 + ' घंटा');
 const twelve = (clock) => {
   const [h, m] = clock.split(':').map(Number);

@@ -194,3 +194,23 @@ test('private routes that name a learner need a session, the worker token or the
   const admin = await fetch(priv.url + '/api/admin/overview');
   assert.equal(admin.status, 401, 'closed when ADMIN_PASSWORD is not set');
 });
+
+test('verified returning adult resumes practice even with missing or stale WhatsApp progress', async () => {
+  db.prepare("DELETE FROM login_attempts").run();
+  const phone = '+919800007001', id = 'returning-adult';
+  readyLearner(id, phone);
+  db.prepare("UPDATE users SET adult_at=?,comfort_language='Hindi' WHERE id=?").run(new Date().toISOString(), id);
+  db.prepare('DELETE FROM wa_journey WHERE learner=?').run(id);
+  const login = await post(pub.url + '/signup/verify', await codeFor(phone, id));
+  assert.equal((await login.json()).ready, true);
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await (await fetch(pub.url + '/signup/session', {headers:{cookie}})).json()).ready, true);
+  const {job} = await (await worker('claim')).json();
+  assert.match(job.payload, /ready for a practice call/i);
+  db.prepare("UPDATE wa_journey SET stage='goal' WHERE learner=?").run(id);
+  const answer = await (await worker('reply', {id, text:'Yes, I want to learn English.', voice:true})).json();
+  assert.match(answer.line, /Tap to join/);
+  assert.doesNotMatch(answer.line, /[\u0900-\u097f]/);
+  db.prepare("UPDATE wa_journey SET stage='underage' WHERE learner=?").run(id);
+  assert.match(journeyReply(id,'call',false), /only for adults/);
+});

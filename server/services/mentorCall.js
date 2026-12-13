@@ -69,13 +69,9 @@ const examples = {
   abroad: ['I need a room.', 'room', 'taxi'],
   personal: ['I went to the market.', 'market', 'park'],
 };
-// English, Hindi, Tamil or Telugu; other comfort languages hear Hindi then English.
+// Keep Tamil and Telugu translations. Never fall back to Hindi.
 const line = (u, en, hi, dynamic) =>
-  u.comfort_language === 'English'
-    ? en
-    : u.comfort_language === 'Hindi'
-      ? hi
-      : localLine(u.comfort_language, en, dynamic) || hi + ' ' + en;
+  ['Tamil','Telugu'].includes(u.comfort_language) ? localLine(u.comfort_language, en, dynamic) || en : en;
 export function missionFor(user, now = Date.now()) {
   const category = Object.hasOwn(missions, user.goal_category)
     ? user.goal_category
@@ -344,7 +340,7 @@ export async function exerciseTurn(user, call, input) {
     }
   } else if (guard.type === 'blocked') {
     state.strikes = (state.strikes || 0) + 1;
-    state.text = blockedLine(guard.topic, user.mother_tongue, state.strikes);
+    state.text = blockedLine(guard.topic, 'English', state.strikes);
     meta.special = 'blocked';
     if (state.strikes >= 3) state.action = 'end_call';
   } else if (
@@ -397,7 +393,7 @@ export async function exerciseTurn(user, call, input) {
     let coached;
     try {
       coached = await coachReply({ focus, history, learner: spoken, expression: state.expression, goal: user.goal_text,
-        deadline: user.deadline_date, comfort: user.comfort_language, dial: user.dial,
+        deadline: user.deadline_date, comfort: 'English', dial: user.dial,
         remembered: memoryContext(user.id).slice(0, 4).map(item => item.text) });
     } catch { console.warn('Adaptive call reply unavailable'); }
     state.stage = 'conversation';
